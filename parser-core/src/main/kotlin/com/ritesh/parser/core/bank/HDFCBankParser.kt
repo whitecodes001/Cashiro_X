@@ -360,7 +360,8 @@ class HDFCBankParser : BankParser() {
         )
 
         for (pattern in hdfcPatterns) {
-            pattern.find(message)?.let { match ->
+            for (match in pattern.findAll(message)) {
+                if (isRecipientOrReferenceMatch(message, match.range.first)) continue
                 val accountStr = match.groupValues[1]
                 // Take last 4 digits for consistency
                 return if (accountStr.length >= 4) {

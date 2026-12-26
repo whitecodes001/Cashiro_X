@@ -56,6 +56,11 @@ abstract class BankParser {
         // Reject excessively long messages to prevent ReDoS
         if (smsBody.length > MAX_SMS_LENGTH) return null
 
+        // Skip non-debit UPI AutoPay / mandate notifications
+        if (SmsFilter.isNonDebitMandateNotification(smsBody)) {
+            return null
+        }
+
         // Skip non-transaction messages
         if (!isTransactionMessage(smsBody)) {
             return null
@@ -119,6 +124,10 @@ abstract class BankParser {
      * Checks if the message is a transaction message (not OTP, promotional, etc.)
      */
     protected open fun isTransactionMessage(message: String): Boolean {
+        if (SmsFilter.isNonDebitMandateNotification(message)) {
+            return false
+        }
+
         val lowerMessage = message.lowercase()
 
         // Skip OTP messages
@@ -345,17 +354,54 @@ abstract class BankParser {
      */
     protected open fun extractAccountLast4(message: String): String? {
         for (pattern in CompiledPatterns.Account.ALL_PATTERNS) {
-            pattern.find(message)?.let { match ->
+            for (match in pattern.findAll(message)) {
                 val rawCapture = match.groupValues[1]
                 val last4 = extractLast4Digits(rawCapture)
 
-                if (last4 != null && isValidAccountLast4(last4, match.value, message)) {
+                if (last4 != null &&
+                    !isRecipientOrReferenceMatch(message, match.range.first) &&
+                    isValidAccountLast4(last4, match.value, message)
+                ) {
                     return last4
                 }
             }
         }
 
         return null
+    }
+
+    /**
+     * Rejects matches whose preceding context indicates a reference/helpline number
+     * or a recipient/beneficiary account rather than the user's own account.
+     */
+    protected fun isRecipientOrReferenceMatch(fullMessage: String, matchStart: Int): Boolean {
+        val prefixStart = (matchStart - 30).coerceAtLeast(0)
+        val prefix = fullMessage.substring(prefixStart, matchStart).lowercase()
+        val fullLower = fullMessage.lowercase()
+
+        val referencePrefix = Regex("""\b(?:txn\s*id|transaction\s*id|utr|rrn|ref(?:\s*no)?|umn|call)\s*[:\-]?\s*$""")
+        if (referencePrefix.containsMatchIn(prefix)) {
+            return true
+        }
+
+        val recipientPrefix = Regex("""\b(?:beneficiary|payee|recipient|transferred\s+(?:to|into)|sent\s+(?:to|into)|paid\s+to)(?:\s+(?:bank|the|your|a))?\s*$""")
+        if (recipientPrefix.containsMatchIn(prefix)) {
+            return true
+        }
+
+        val isToAccount = Regex("""\b(?:to|into)(?:\s+(?:the|bank|a))?\s*$""").containsMatchIn(prefix)
+        if (isToAccount) {
+            val hasOutgoingContext = fullLower.contains("debited") ||
+                fullLower.contains("transferred from") ||
+                fullLower.contains("sent from") ||
+                fullLower.contains("paid from") ||
+                fullLower.contains("withdrawn")
+            if (hasOutgoingContext) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /**

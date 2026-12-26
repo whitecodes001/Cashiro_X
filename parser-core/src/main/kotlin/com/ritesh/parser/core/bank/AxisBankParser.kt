@@ -186,7 +186,8 @@ class AxisBankParser : BankParser() {
             """A/c\s+no\.\s+([X\*xX]+[a-zA-Z\d]+)""",
             RegexOption.IGNORE_CASE
         )
-        acNoPattern.find(message)?.let { match ->
+        for (match in acNoPattern.findAll(message)) {
+            if (isRecipientOrReferenceMatch(message, match.range.first)) continue
             val accountStr = match.groupValues[1]
             // Extract all alphanumeric characters (to preserve patterns like "xxxy")
             val digitsAndLetters = accountStr.filter { it.isLetterOrDigit() }

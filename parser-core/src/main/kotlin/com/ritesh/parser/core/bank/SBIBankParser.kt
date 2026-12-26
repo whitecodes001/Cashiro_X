@@ -2,6 +2,7 @@ package com.ritesh.parser.core.bank
 
 import com.ritesh.parser.core.MandateInfo
 import com.ritesh.parser.core.ParsedTransaction
+import com.ritesh.parser.core.SmsFilter
 import com.ritesh.parser.core.TransactionType
 import java.math.BigDecimal
 import java.time.LocalDateTime
@@ -497,7 +498,8 @@ class SBIBankParser : BankParser() {
 
         // Pattern 1: A/c XNNNN or A/c XXNNNN - extract everything after A/c
         val pattern1 = Regex("""A/c\s+(?:no\.?\s+)?([X\*]*\d+)""", RegexOption.IGNORE_CASE)
-        pattern1.find(message)?.let { match ->
+        for (match in pattern1.findAll(message)) {
+            if (isRecipientOrReferenceMatch(message, match.range.first)) continue
             val accountStr = match.groupValues[1]
             // Extract just the digits and take last 4
             val digitsOnly = accountStr.filter { it.isDigit() }
@@ -516,7 +518,8 @@ class SBIBankParser : BankParser() {
 
         // Pattern 2a: AC XXXXX1234
         val pattern2a = Regex("""AC\s+[X\*]*(\d+)""", RegexOption.IGNORE_CASE)
-        pattern2a.find(message)?.let { match ->
+        for (match in pattern2a.findAll(message)) {
+            if (isRecipientOrReferenceMatch(message, match.range.first)) continue
             val accountStr = match.groupValues[1]
             return if (accountStr.length >= 4) {
                 accountStr.takeLast(4)
@@ -527,14 +530,16 @@ class SBIBankParser : BankParser() {
 
         // Pattern 3: a/c no. XX1234
         val pattern3 = Regex("""a/c\s+no\.?\s+([X\*]+\d{4})""", RegexOption.IGNORE_CASE)
-        pattern3.find(message)?.let { match ->
+        for (match in pattern3.findAll(message)) {
+            if (isRecipientOrReferenceMatch(message, match.range.first)) continue
             val accountStr = match.groupValues[1]
             return accountStr.takeLast(4)
         }
 
         // Pattern 4: a/c XXXXXXX1234 (greedy X)
         val pattern4 = Regex("""a/c\s+[X\*]*(\d{4})""", RegexOption.IGNORE_CASE)
-        pattern4.find(message)?.let { match ->
+        for (match in pattern4.findAll(message)) {
+            if (isRecipientOrReferenceMatch(message, match.range.first)) continue
             return match.groupValues[1]
         }
 
@@ -662,8 +667,8 @@ class SBIBankParser : BankParser() {
             return false
         }
 
-        // Skip UPI-Mandate creation notifications
-        if (isUPIMandateNotification(message)) {
+        // Skip UPI-Mandate creation and other non-debit mandate notifications
+        if (isUPIMandateNotification(message) || SmsFilter.isNonDebitMandateNotification(message)) {
             return false
         }
 

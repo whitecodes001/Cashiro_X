@@ -22,6 +22,7 @@ import com.ritesh.cashiro.worker.OptimizedSmsReaderWorker.Companion.TAG
 import com.ritesh.parser.core.ParsedTransaction
 import com.ritesh.parser.core.SmsFilter
 import com.ritesh.parser.core.bank.BankParserFactory
+import com.ritesh.parser.core.bank.BaseIndianBankParser
 import com.ritesh.parser.core.bank.FederalBankParser
 import com.ritesh.parser.core.bank.HDFCBankParser
 import com.ritesh.parser.core.bank.IndianBankParser
@@ -404,7 +405,7 @@ private suspend fun parseMessage(sms: SmsMessage): ParseResult {
     return try {
         val senderUpper = sms.sender.uppercase()
         val isKnownBank = BankParserFactory.isKnownBankSender(sms.sender)
-        if ((senderUpper.endsWith("-P") || senderUpper.endsWith("-G")) && !isKnownBank) {
+        if (senderUpper.endsWith("-P") || (senderUpper.endsWith("-G") && !isKnownBank)) {
             return ParseResult.Skipped("Promotional/government message")
         }
 
@@ -739,6 +740,36 @@ private suspend fun processSubscriptionNotifications(
                 }
             }
             SubscriptionResult(false, 0) // Continue with transaction parsing
+        }
+
+        is BaseIndianBankParser -> {
+            if ((parser.isEMandateNotification(sms.body) || parser.isFutureDebitNotification(sms.body)) &&
+                SmsFilter.isNonDebitMandateNotification(sms.body)
+            ) {
+                if (!isRecentMessage) {
+                    Log.d(TAG, "Skipping old ${parser.getBankName()} mandate from ${smsDateTime.toLocalDate()}")
+                    return SubscriptionResult(false, 0)
+                }
+
+                val mandateInfo = parser.parseMandateSubscription(sms.body)
+                if (mandateInfo != null) {
+                    try {
+                        val subscriptionId = subscriptionRepository.createOrUpdateFromMandate(
+                            mandateInfo,
+                            parser.getBankName(),
+                            sms.body
+                        )
+                        Log.d(
+                            TAG,
+                            "Created/Updated ${parser.getBankName()} mandate subscription: $subscriptionId for ${mandateInfo.merchant}"
+                        )
+                        return SubscriptionResult(true, 1)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error saving ${parser.getBankName()} mandate subscription: ${e.message}")
+                    }
+                }
+            }
+            SubscriptionResult(false, 0)
         }
 
         else -> SubscriptionResult(false, 0) // Continue with transaction parsing for other banks

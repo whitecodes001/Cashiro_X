@@ -242,10 +242,6 @@ class PNBBankParser : BankParser() {
             return true
         }
 
-        if (lowerMessage.contains("upi-mandate") && lowerMessage.contains("successfully created")) {
-            return true
-        }
-
         if (lowerMessage.contains("register for e-statement")) {
             return true
         }

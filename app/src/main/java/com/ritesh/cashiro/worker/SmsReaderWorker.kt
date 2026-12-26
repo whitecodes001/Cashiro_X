@@ -9,6 +9,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.ritesh.parser.core.bank.BankParserFactory
+import com.ritesh.parser.core.bank.BaseIndianBankParser
 import com.ritesh.parser.core.bank.HDFCBankParser
 import com.ritesh.parser.core.bank.IndianBankParser
 import com.ritesh.parser.core.bank.IndusIndBankParser
@@ -100,7 +101,7 @@ class SmsReaderWorker @AssistedInject constructor(
                 val isTransaction = SmsFilter.isTransactionMessage(sms.body)
                 val isDop = senderUpper.contains("DOPBNK") || senderUpper.contains("DOP")
                 
-                if ((senderUpper.endsWith("-P") || senderUpper.endsWith("-G")) && !isKnownBank && !isTransaction && !isDop) {
+                if (senderUpper.endsWith("-P") || (senderUpper.endsWith("-G") && !isKnownBank && !isTransaction && !isDop)) {
                     Log.d(TAG, "Skipping promotional/government SMS from: ${sms.sender}")
                     continue
                 }
@@ -234,6 +235,32 @@ class SmsReaderWorker @AssistedInject constructor(
                                         Log.d(TAG, "Created/Updated Indian Bank subscription: $subscriptionId for ${mandateInfo.merchant}")
                                     } catch (e: Exception) {
                                         Log.e(TAG, "Error saving Indian Bank subscription: ${e.message}")
+                                    }
+                                }
+                                continue // Skip transaction parsing for mandate
+                            }
+                        }
+
+                        is BaseIndianBankParser -> {
+                            if ((firstParser.isEMandateNotification(sms.body) || firstParser.isFutureDebitNotification(sms.body)) &&
+                                SmsFilter.isNonDebitMandateNotification(sms.body)
+                            ) {
+                                if (!isRecentMessage) {
+                                    Log.d(TAG, "Skipping old ${firstParser.getBankName()} mandate from ${smsDateTime.toLocalDate()}")
+                                    continue
+                                }
+                                val mandateInfo = firstParser.parseMandateSubscription(sms.body)
+                                if (mandateInfo != null) {
+                                    try {
+                                        val subscriptionId = subscriptionRepository.createOrUpdateFromMandate(
+                                            mandateInfo,
+                                            firstParser.getBankName(),
+                                            sms.body
+                                        )
+                                        subscriptionCount++
+                                        Log.d(TAG, "Created/Updated ${firstParser.getBankName()} mandate subscription: $subscriptionId for ${mandateInfo.merchant}")
+                                    } catch (e: Exception) {
+                                        Log.e(TAG, "Error saving ${firstParser.getBankName()} mandate subscription: ${e.message}")
                                     }
                                 }
                                 continue // Skip transaction parsing for mandate

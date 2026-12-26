@@ -1,6 +1,7 @@
 package com.ritesh.parser.core.bank
 
 import com.ritesh.parser.core.ParsedTransaction
+import com.ritesh.parser.core.SmsFilter
 import com.ritesh.parser.core.TransactionType
 import java.math.BigDecimal
 
@@ -326,7 +327,8 @@ class ICICIBankParser : BankParser() {
             """Acct\s+([X\*]*\d+)""",
             RegexOption.IGNORE_CASE
         )
-        acctPattern.find(message)?.let { match ->
+        for (match in acctPattern.findAll(message)) {
+            if (isRecipientOrReferenceMatch(message, match.range.first)) continue
             val accountStr = match.groupValues[1]
             val digitsOnly = accountStr.filter { it.isDigit() }
             return if (digitsOnly.length >= 4) {
@@ -458,8 +460,10 @@ class ICICIBankParser : BankParser() {
 
         // Skip future debit notifications - these are not actual transactions yet
         // Examples: "will be debited on", "will be debited with", "account will be debited"
-        if (lowerMessage.contains("will be debited")) {
-            return false // This is a future debit notification, not an actual transaction
+        if (lowerMessage.contains("will be debited") ||
+            SmsFilter.isNonDebitMandateNotification(message)
+        ) {
+            return false // This is a future debit or non-debit mandate notification, not an actual transaction
         }
 
         // Skip credit card bill payment confirmations - these are transfers between own accounts

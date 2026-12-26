@@ -20,13 +20,15 @@ object CompiledPatterns {
 
     object Account {
         val AC_WITH_MASK = Regex(
-            """(?:A/c|Account|Acct)(?:\s+No)?\.?\s+(?:[Xx\*]*\**)?(\d+)""",
+            """(?:A/c|Account|Acct)(?:\s+No)?\.?\s+(?:[Xx\*]*\**)?(\d+)\b""",
             RegexOption.IGNORE_CASE
         )
-        val CARD_WITH_MASK = Regex("""Card\s+(?:[Xx\*]*\**)?(\d+)""", RegexOption.IGNORE_CASE)
-        val GENERIC_ACCOUNT =
-            Regex("""(?:A/c|Account).*?(\d+)(?:\s|$)""", RegexOption.IGNORE_CASE)
-        val ALL_PATTERNS = listOf(AC_WITH_MASK, CARD_WITH_MASK, GENERIC_ACCOUNT)
+        val CARD_WITH_MASK = Regex("""Card\s+(?:[Xx\*]*\**)?(\d+)\b""", RegexOption.IGNORE_CASE)
+        val ACCOUNT_ENDING = Regex(
+            """(?:A/c|Account|Acct|Card)\s+ending(?:\s+with|\s+in)?\s+[Xx\*]*(\d{3,4})\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val ALL_PATTERNS = listOf(AC_WITH_MASK, CARD_WITH_MASK, ACCOUNT_ENDING)
     }
 
     object Balance {

@@ -1,5 +1,6 @@
 package com.ritesh.parser.core.bank
 
+import com.ritesh.parser.core.SmsFilter
 import com.ritesh.parser.core.TransactionType
 import java.math.BigDecimal
 
@@ -18,8 +19,8 @@ class AirtelPaymentsBankParser : BankParser() {
 
     override fun canHandle(sender: String): Boolean {
         val normalizedSender = sender.uppercase()
-        // Only handle Airtel Payments Bank, not prepaid recharges (Airtel-S)
-        return normalizedSender.contains("AIRBNK")
+        // Only handle Airtel Payments Bank transactional/service SMS, not prepaid recharges (Airtel-S) or promos (-P)
+        return normalizedSender.contains("AIRBNK") && !normalizedSender.endsWith("-P")
     }
 
     override fun extractAmount(message: String): BigDecimal? {
@@ -131,14 +132,34 @@ class AirtelPaymentsBankParser : BankParser() {
         return super.extractBalance(message)
     }
 
+    override fun extractAccountLast4(message: String): String? {
+        // Airtel Payments Bank SMS typically omit masked account numbers; only extract
+        // explicit masked/ending account formats so Txn IDs and helpline numbers never leak.
+        val explicitPatterns = listOf(
+            Regex("""(?:A/c|Account|Acct)(?:\s+No\.?)?\s+[Xx\*]+(\d{3,4})\b""", RegexOption.IGNORE_CASE),
+            Regex("""(?:A/c|Account|Acct)\s+ending(?:\s+with|\s+in)?\s+[Xx\*]*(\d{3,4})\b""", RegexOption.IGNORE_CASE)
+        )
+        for (pattern in explicitPatterns) {
+            pattern.find(message)?.let { match ->
+                return extractLast4Digits(match.groupValues[1])
+            }
+        }
+        return null
+    }
+
     override fun isTransactionMessage(message: String): Boolean {
         val lowerMessage = message.lowercase()
 
-        // Skip OTP and non-transaction messages
+        // Skip OTP, promotional, non-debit mandate, and non-transaction messages
         if (lowerMessage.contains("otp") ||
             lowerMessage.contains("verification") ||
             lowerMessage.contains("request") ||
-            lowerMessage.contains("failed")
+            lowerMessage.contains("failed") ||
+            lowerMessage.contains("offer") ||
+            lowerMessage.contains("discount") ||
+            lowerMessage.contains("cashback offer") ||
+            lowerMessage.contains("win ") ||
+            SmsFilter.isNonDebitMandateNotification(message)
         ) {
             return false
         }
