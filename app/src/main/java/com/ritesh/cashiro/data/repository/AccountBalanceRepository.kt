@@ -50,7 +50,16 @@ class AccountBalanceRepository @Inject constructor(
         }
 
         if (accountLast4.length >= 4) {
-            return accountLast4.takeLast(4)
+            val fullLast4 = accountLast4.takeLast(4)
+            val suffix3 = fullLast4.takeLast(3)
+            if (accountBalanceDao.hasAccountLast4(bankName, suffix3)) {
+                val existingFullMatches = accountBalanceDao.getAccountLast4sEndingWith(bankName, suffix3)
+                // Merge only if no other 4-digit account shares this 3-digit suffix
+                if (existingFullMatches.isEmpty() || existingFullMatches == listOf(fullLast4)) {
+                    accountBalanceDao.mergeShortAccountIntoFull(bankName, suffix3, fullLast4)
+                }
+            }
+            return fullLast4
         }
 
         val matches = accountBalanceDao.getAccountLast4sEndingWith(bankName, accountLast4)

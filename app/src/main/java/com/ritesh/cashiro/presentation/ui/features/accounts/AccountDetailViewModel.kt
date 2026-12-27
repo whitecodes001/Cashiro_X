@@ -127,8 +127,9 @@ class AccountDetailViewModel @Inject constructor(
                     if (transaction.transactionType == TransactionType.INCOME || transaction.transactionType == TransactionType.BORROWED) {
                         totalIncome += convertedAmount
                     } else if (transaction.transactionType == TransactionType.TRANSFER) {
-                        val isSender = transaction.bankName == bankName && 
-                            (transaction.accountNumber == accountLast4 || transaction.fromAccount == accountLast4)
+                        val isSender = transaction.bankName == bankName &&
+                            (transaction.fromAccount == accountLast4 ||
+                                (transaction.fromAccount == null && transaction.accountNumber == accountLast4))
                         val isReceiver = !isSender && transaction.toAccount == accountLast4
 
                         if (isReceiver) {

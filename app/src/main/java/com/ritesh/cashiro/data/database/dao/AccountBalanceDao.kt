@@ -36,6 +36,40 @@ abstract class AccountBalanceDao {
     abstract suspend fun getAccountLast4sEndingWith(bankName: String, suffix: String): List<String>
 
     @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM account_balances
+            WHERE bank_name = :bankName
+            AND account_last4 = :shortLast4
+        )
+    """)
+    abstract suspend fun hasAccountLast4(bankName: String, shortLast4: String): Boolean
+
+    @Query("""
+        UPDATE OR IGNORE account_balances
+        SET account_last4 = :newLast4
+        WHERE bank_name = :bankName AND account_last4 = :oldLast4
+    """)
+    abstract suspend fun reassignAccountBalances(bankName: String, oldLast4: String, newLast4: String)
+
+    @Query("DELETE FROM account_balances WHERE bank_name = :bankName AND account_last4 = :oldLast4")
+    abstract suspend fun deleteAccountBalances(bankName: String, oldLast4: String)
+
+    @Query("""
+        UPDATE transactions
+        SET account_number = :newLast4
+        WHERE bank_name = :bankName AND account_number = :oldLast4
+    """)
+    abstract suspend fun reassignTransactionsAccount(bankName: String, oldLast4: String, newLast4: String)
+
+    @Transaction
+    open suspend fun mergeShortAccountIntoFull(bankName: String, shortLast4: String, fullLast4: String) {
+        if (shortLast4 == fullLast4) return
+        reassignAccountBalances(bankName, shortLast4, fullLast4)
+        deleteAccountBalances(bankName, shortLast4)
+        reassignTransactionsAccount(bankName, shortLast4, fullLast4)
+    }
+
+    @Query("""
         SELECT * FROM account_balances
         WHERE bank_name = :bankName AND account_last4 = :accountLast4
         AND timestamp <= :timestamp

@@ -14,18 +14,20 @@ object CompiledPatterns {
             RegexOption.IGNORE_CASE
         )
         val UPI_REF = Regex("""UPI[:\s]+([0-9]+)""", RegexOption.IGNORE_CASE)
+        val UTR_REF = Regex("""\bUTR[:\s]+([A-Z0-9]+)""", RegexOption.IGNORE_CASE)
+        val EINR_REF = Regex("""\beINR[:\s]+([A-Z0-9]+)""", RegexOption.IGNORE_CASE)
         val REF_NUMBER = Regex("""Reference\s+Number[:\s]+([A-Z0-9]+)""", RegexOption.IGNORE_CASE)
-        val ALL_PATTERNS = listOf(GENERIC_REF, UPI_REF, REF_NUMBER)
+        val ALL_PATTERNS = listOf(GENERIC_REF, UPI_REF, UTR_REF, EINR_REF, REF_NUMBER)
     }
 
     object Account {
         val AC_WITH_MASK = Regex(
-            """(?:A/c|Account|Acct)(?:\s+No)?\.?\s+(?:[Xx\*]*\**)?(\d+)\b""",
+            """(?:A/c|Account|Acct|\bAc)(?:\s+No)?\.?\s+(?:[Xx\*]*\**)?(\d+)\b""",
             RegexOption.IGNORE_CASE
         )
         val CARD_WITH_MASK = Regex("""Card\s+(?:[Xx\*]*\**)?(\d+)\b""", RegexOption.IGNORE_CASE)
         val ACCOUNT_ENDING = Regex(
-            """(?:A/c|Account|Acct|Card)\s+ending(?:\s+with|\s+in)?\s+[Xx\*]*(\d{3,4})\b""",
+            """(?:A/c|Account|Acct|\bAc|Card)\s+ending(?:\s+with|\s+in)?\s+[Xx\*]*(\d{3,4})\b""",
             RegexOption.IGNORE_CASE
         )
         val ALL_PATTERNS = listOf(AC_WITH_MASK, CARD_WITH_MASK, ACCOUNT_ENDING)

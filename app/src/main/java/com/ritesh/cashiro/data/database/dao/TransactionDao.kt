@@ -224,9 +224,9 @@ interface TransactionDao {
         SELECT * FROM transactions
         WHERE is_deleted = 0
         AND (
-            (bank_name = :bankName AND (account_number = :accountLast4 OR account_number IS NULL))
+            (bank_name = :bankName AND account_number = :accountLast4)
             OR
-            (transaction_type = 'TRANSFER' AND to_account = :accountLast4)
+            (transaction_type = 'TRANSFER' AND (to_account = :accountLast4 OR (bank_name = :bankName AND from_account = :accountLast4)))
         )
         ORDER BY date_time DESC
     """

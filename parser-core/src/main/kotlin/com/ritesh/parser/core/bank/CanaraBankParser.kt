@@ -49,6 +49,35 @@ class CanaraBankParser : BankParser() {
     }
 
     override fun extractMerchant(message: String, sender: String): String? {
+        val lowerMessage = message.lowercase()
+        if (lowerMessage.contains("digital rupee") || lowerMessage.contains("einr:")) {
+            return "Digital Rupee (eINR)"
+        }
+
+        // Pattern: NEFT debit "fvg Benf RAISE SECURITIES, IFSC ..."
+        val neftBenfPattern = Regex(
+            """\bfvg\s+Benf\s+([^,.\n]+)""",
+            RegexOption.IGNORE_CASE
+        )
+        neftBenfPattern.find(message)?.let { match ->
+            val merchant = cleanMerchantName(match.groupValues[1].trim())
+            if (isValidMerchantName(merchant)) {
+                return merchant
+            }
+        }
+
+        // Pattern: NEFT credit "by Sender RAISE SECURITIES PRIVATE LIMIT, IFSC ..."
+        val neftSenderPattern = Regex(
+            """\bby\s+Sender\s+([^,.\n]+)""",
+            RegexOption.IGNORE_CASE
+        )
+        neftSenderPattern.find(message)?.let { match ->
+            val merchant = cleanMerchantName(match.groupValues[1].trim())
+            if (isValidMerchantName(merchant)) {
+                return merchant
+            }
+        }
+
         // Pattern: paid thru A/C XX1234 on 08-8-25 16:41:00 to BMTC BUS KA57F6
         val upiMerchantPattern = Regex(
             """\sto\s+([^,]+?)(?:,\s*UPI|\.|-Canara)""",
@@ -71,12 +100,29 @@ class CanaraBankParser : BankParser() {
     }
 
     override fun extractAccountLast4(message: String): String? {
-        // Pattern: account XXX123 or A/C XX1234
-        val accountPattern = Regex(
-            """(?:account|A/C)\s+(?:XX|X\*+)?(\d{3,4})""",
+        // Pattern 1: "credited to XXX269" / "debited to XXX269" / "debited from XXX269"
+        val directAccountPattern = Regex(
+            """(?:credited|debited)\s+(?:to|from)\s+[Xx\*]+(\d{3,4})\b""",
             RegexOption.IGNORE_CASE
         )
-        accountPattern.find(message)?.let { match ->
+        val lowerMessage = message.lowercase()
+        val hasOutgoingFrom = lowerMessage.contains("debited from") ||
+            lowerMessage.contains("transferred from") ||
+            lowerMessage.contains("sent from") ||
+            lowerMessage.contains("paid from") ||
+            lowerMessage.contains("withdrawn")
+        for (match in directAccountPattern.findAll(message)) {
+            if (hasOutgoingFrom && match.value.lowercase().startsWith("credited to")) continue
+            return match.groupValues[1]
+        }
+
+        // Pattern 2: account XXX123, A/C XX1234, Bank Ac XXXXXX6269 (skip Benf/Sender A/c)
+        val accountPattern = Regex(
+            """(?:account|A/C|\bAc)\s+(?:XX|X\*+|[Xx\*]+)?(\d{3,4})\b""",
+            RegexOption.IGNORE_CASE
+        )
+        for (match in accountPattern.findAll(message)) {
+            if (isRecipientOrReferenceMatch(message, match.range.first)) continue
             return match.groupValues[1]
         }
 
@@ -84,9 +130,9 @@ class CanaraBankParser : BankParser() {
     }
 
     override fun extractBalance(message: String): BigDecimal? {
-        // Pattern: Total Avail.bal INR 1,092.62
+        // Pattern: Total Avail.bal INR 1,092.62 or Total Avail. Bal INR 627.82
         val balancePattern = Regex(
-            """(?:Total\s+)?Avail\.?bal\s+INR\s+([\d,]+(?:\.\d{2})?)""",
+            """(?:Total\s+)?Avail\.?\s*bal\s+INR\s+([\d,]+(?:\.\d{2})?)""",
             RegexOption.IGNORE_CASE
         )
         balancePattern.find(message)?.let { match ->
@@ -125,7 +171,13 @@ class CanaraBankParser : BankParser() {
         // Check for Canara-specific transaction keywords
         if (lowerMessage.contains("paid thru") ||
             lowerMessage.contains("has been debited") ||
-            lowerMessage.contains("has been credited")
+            lowerMessage.contains("has been credited") ||
+            (lowerMessage.contains("digital rupee") && (
+                lowerMessage.contains("credited") ||
+                lowerMessage.contains("debited") ||
+                lowerMessage.contains("loaded") ||
+                lowerMessage.contains("unloaded")
+            ))
         ) {
             return true
         }

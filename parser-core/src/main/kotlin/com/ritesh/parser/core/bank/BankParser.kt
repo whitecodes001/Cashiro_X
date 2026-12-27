@@ -87,7 +87,7 @@ abstract class BankParser {
         val rawAccountLast4 = extractAccountLast4(smsBody)
         val safeAccountLast4 = rawAccountLast4?.let { extractLast4Digits(it) } ?: rawAccountLast4
 
-        return ParsedTransaction(
+        val parsed = ParsedTransaction(
             amount = amount,
             type = type,
             merchant = extractMerchant(smsBody, sender),
@@ -102,6 +102,54 @@ abstract class BankParser {
             isFromCard = detectIsCard(smsBody),
             currency = getCurrency()
         )
+
+        return applyDigitalRupeeMapping(parsed)
+    }
+
+    /**
+     * Classifies Digital Rupee (eINR / CBDC) SMS uniformly across all banks:
+     * - wallet unload/load with a linked bank account -> TRANSFER between "eINR" and that bank account
+     * - wallet-only credit/debit -> INCOME/EXPENSE on the "eINR" account key
+     */
+    protected open fun applyDigitalRupeeMapping(parsed: ParsedTransaction): ParsedTransaction {
+        val lower = parsed.smsBody.lowercase()
+        val isDigitalRupee = lower.contains("digital rupee") || lower.contains("einr:")
+        if (!isDigitalRupee) return parsed
+
+        val bankAcc = parsed.accountLast4?.takeIf { it.isNotBlank() && it != "eINR" }
+        val isUnload = lower.contains("unloaded") || lower.contains("unload")
+        val isLoad = !isUnload && (lower.contains("loaded") || lower.contains("load"))
+
+        return when {
+            isUnload && bankAcc != null -> parsed.copy(
+                type = TransactionType.TRANSFER,
+                merchant = "Digital Rupee Unload",
+                accountLast4 = bankAcc,
+                fromAccount = "eINR",
+                toAccount = bankAcc
+            )
+            isLoad && bankAcc != null -> parsed.copy(
+                type = TransactionType.TRANSFER,
+                merchant = "Digital Rupee Load",
+                accountLast4 = bankAcc,
+                fromAccount = bankAcc,
+                toAccount = "eINR"
+            )
+            isUnload -> parsed.copy(
+                type = TransactionType.EXPENSE,
+                merchant = "Digital Rupee Unload",
+                accountLast4 = "eINR"
+            )
+            isLoad -> parsed.copy(
+                type = TransactionType.INCOME,
+                merchant = "Digital Rupee Load",
+                accountLast4 = "eINR"
+            )
+            else -> parsed.copy(
+                merchant = parsed.merchant?.takeUnless { it.isBlank() } ?: "Digital Rupee (eINR)",
+                accountLast4 = "eINR"
+            )
+        }
     }
 
     /**
@@ -181,8 +229,14 @@ abstract class BankParser {
             "spent", "received", "transferred", "paid"
         )
 
-        val hasKeyword = transactionKeywords.any { lowerMessage.contains(it) }
-        
+        val hasKeyword = transactionKeywords.any { lowerMessage.contains(it) } ||
+            (lowerMessage.contains("digital rupee") && (
+                lowerMessage.contains("loaded") ||
+                lowerMessage.contains("unloaded") ||
+                lowerMessage.contains("paid") ||
+                lowerMessage.contains("spent")
+            ))
+
         // Final fallback to SmsFilter for broad pattern matching
         return hasKeyword || SmsFilter.isTransactionMessage(message)
     }
@@ -243,6 +297,9 @@ abstract class BankParser {
             lowerMessage.contains("received") -> TransactionType.INCOME
             lowerMessage.contains("refund") -> TransactionType.INCOME
             lowerMessage.contains("cashback") && !lowerMessage.contains("earn cashback") -> TransactionType.INCOME
+
+            lowerMessage.contains("digital rupee") && lowerMessage.contains("unloaded") -> TransactionType.EXPENSE
+            lowerMessage.contains("digital rupee") && lowerMessage.contains("loaded") -> TransactionType.INCOME
 
             else -> null
         }
@@ -353,6 +410,21 @@ abstract class BankParser {
      * Extracts last 4 digits of account number.
      */
     protected open fun extractAccountLast4(message: String): String? {
+        val directAccountPattern = Regex(
+            """(?:credited|debited)\s+(?:to|from)\s+[Xx\*]+(\d{3,4})\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val lowerMessage = message.lowercase()
+        val hasOutgoingFrom = lowerMessage.contains("debited from") ||
+            lowerMessage.contains("transferred from") ||
+            lowerMessage.contains("sent from") ||
+            lowerMessage.contains("paid from") ||
+            lowerMessage.contains("withdrawn")
+        for (match in directAccountPattern.findAll(message)) {
+            if (hasOutgoingFrom && match.value.lowercase().startsWith("credited to")) continue
+            return extractLast4Digits(match.groupValues[1])
+        }
+
         for (pattern in CompiledPatterns.Account.ALL_PATTERNS) {
             for (match in pattern.findAll(message)) {
                 val rawCapture = match.groupValues[1]
@@ -372,7 +444,7 @@ abstract class BankParser {
 
     /**
      * Rejects matches whose preceding context indicates a reference/helpline number
-     * or a recipient/beneficiary account rather than the user's own account.
+     * or a recipient/beneficiary/counterparty account rather than the user's own account.
      */
     protected fun isRecipientOrReferenceMatch(fullMessage: String, matchStart: Int): Boolean {
         val prefixStart = (matchStart - 30).coerceAtLeast(0)
@@ -384,7 +456,7 @@ abstract class BankParser {
             return true
         }
 
-        val recipientPrefix = Regex("""\b(?:beneficiary|payee|recipient|transferred\s+(?:to|into)|sent\s+(?:to|into)|paid\s+to)(?:\s+(?:bank|the|your|a))?\s*$""")
+        val recipientPrefix = Regex("""\b(?:beneficiary|benef|benf|payee|recipient|sender|remitter|fvg\s+benf|transferred\s+(?:to|into)|sent\s+(?:to|into)|paid\s+to)(?:\s+(?:bank|the|your|a))?\s*$""")
         if (recipientPrefix.containsMatchIn(prefix)) {
             return true
         }

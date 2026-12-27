@@ -49,20 +49,22 @@ class ICICIBankParser : BankParser() {
             null
         }
 
-        return ParsedTransaction(
-            amount = amount,
-            type = type,
-            merchant = extractMerchant(smsBody, sender),
-            reference = extractReference(smsBody),
-            accountLast4 = extractAccountLast4(smsBody),
-            balance = extractBalance(smsBody),
-            creditLimit = availableLimit,
-            smsBody = smsBody,
-            sender = sender,
-            timestamp = timestamp,
-            bankName = getBankName(),
-            isFromCard = detectIsCard(smsBody),
-            currency = currency
+        return applyDigitalRupeeMapping(
+            ParsedTransaction(
+                amount = amount,
+                type = type,
+                merchant = extractMerchant(smsBody, sender),
+                reference = extractReference(smsBody),
+                accountLast4 = extractAccountLast4(smsBody),
+                balance = extractBalance(smsBody),
+                creditLimit = availableLimit,
+                smsBody = smsBody,
+                sender = sender,
+                timestamp = timestamp,
+                bankName = getBankName(),
+                isFromCard = detectIsCard(smsBody),
+                currency = currency
+            )
         )
     }
 

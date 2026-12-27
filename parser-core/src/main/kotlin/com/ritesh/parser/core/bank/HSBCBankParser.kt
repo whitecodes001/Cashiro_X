@@ -32,17 +32,19 @@ class HSBCBankParser : BankParser() {
         val transactionType = extractTransactionType(smsBody) ?: return null
         val merchant = extractMerchant(smsBody, sender) ?: "Unknown"
 
-        return ParsedTransaction(
-            amount = amount,
-            type = transactionType,
-            merchant = merchant,
-            accountLast4 = extractAccountLast4(smsBody),
-            balance = extractBalance(smsBody),
-            reference = extractReference(smsBody),
-            smsBody = smsBody,
-            sender = sender,
-            timestamp = timestamp,
-            bankName = getBankName()
+        return applyDigitalRupeeMapping(
+            ParsedTransaction(
+                amount = amount,
+                type = transactionType,
+                merchant = merchant,
+                accountLast4 = extractAccountLast4(smsBody),
+                balance = extractBalance(smsBody),
+                reference = extractReference(smsBody),
+                smsBody = smsBody,
+                sender = sender,
+                timestamp = timestamp,
+                bankName = getBankName()
+            )
         )
     }
 

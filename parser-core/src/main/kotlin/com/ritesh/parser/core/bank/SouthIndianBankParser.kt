@@ -68,17 +68,19 @@ class SouthIndianBankParser : BankParser() {
             java.time.ZoneId.systemDefault()
         )
 
-        return ParsedTransaction(
-            amount = amount,
-            type = transactionType,
-            merchant = merchant,
-            reference = reference,
-            accountLast4 = accountLast4,
-            balance = balance,
-            smsBody = smsBody,
-            sender = sender,
-            timestamp = timestamp,
-            bankName = getBankName()
+        return applyDigitalRupeeMapping(
+            ParsedTransaction(
+                amount = amount,
+                type = transactionType,
+                merchant = merchant,
+                reference = reference,
+                accountLast4 = accountLast4,
+                balance = balance,
+                smsBody = smsBody,
+                sender = sender,
+                timestamp = timestamp,
+                bankName = getBankName()
+            )
         )
     }
 
