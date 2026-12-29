@@ -19,6 +19,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "cashiro-beta"
+rootProject.name = "cashiro-x"
 include(":app")
 include(":parser-core")

@@ -1,9 +1,9 @@
 # Contributing New Bank Parsers
 
-This guide explains the process for adding support for a new bank or financial service to **Cashiro**.
+This guide explains the process for adding support for a new bank or financial service to **Cashiro X**.
 
 ## Overview
-Cashiro uses a modular parser system to extract transaction data from SMS messages. All parsing logic is centralized in the `:parser-core` module, while UI branding (icons and colors) is handled in the `:app` module.
+Cashiro X uses a modular parser system to extract transaction data from SMS messages. All parsing logic is centralized in the `:parser-core` module, while UI branding (icons and colors) is handled in the `:app` module.
 
 ---
 

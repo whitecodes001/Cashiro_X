@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Cashiro</string>
+    <string name="app_name">Cashiro X</string>
     <string name="add_transaction">הוסף עסקה</string>
     <string name="add_subscription">הוסף מנוי</string>
     <string name="add_transfer">הוסף העברה</string>

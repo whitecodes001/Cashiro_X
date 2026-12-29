@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Cashiro</string>
+    <string name="app_name">Cashiro X</string>
     <string name="add_transaction">கடந்த கொள்கையைச் சேர்</string>
     <string name="add_subscription">சேவைக்கு இணைக்கவும்</string>
     <string name="add_transfer">பரிமாற்றத்தைச் சேர்</string>

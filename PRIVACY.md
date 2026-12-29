@@ -1,120 +1,54 @@
 # Privacy Policy
 
-**Last Updated: August 2025**
+**Last Updated: December 2026**
 
 ## Our Commitment to Privacy
 
-Cashiro is built with privacy as the core principle. We believe your financial data should remain yours alone.
+**Cashiro X** (`com.management.cash`) is an open-source **AGPL-3.0 fork** of [Cashiro](https://github.com/ritesh-kanwar/Cashiro), built with privacy as the core principle. Your financial data stays on your device.
 
 ## 100% On-Device Processing
 
-**All data processing happens locally on your device.** We use MediaPipe's on-device LLM (Qwen 2.5) for AI features, ensuring:
+All SMS parsing and transaction analysis happen locally on your phone:
 
-- ✅ **No cloud servers** - Your data never leaves your phone
-- ✅ **No data collection** - We don't collect, store, or transmit any user data
-- ✅ **No tracking** - No analytics, no telemetry, no user tracking
-- ✅ **No ads** - No advertising networks or tracking pixels
-- ✅ **Offline AI** - Once downloaded, AI works completely offline
+- **No developer cloud servers** — Cashiro X does not collect, store, or transmit your financial data.
+- **No analytics or telemetry** — Zero tracking SDKs or user profiling.
+- **No ads** — No advertising networks or tracking pixels.
+- **Offline core & offline AI** — Regex SMS parsing works fully offline; once the optional AI model is downloaded, AI chat also runs locally on-device.
 
 ## Data Storage
 
-### What We Store (Locally Only)
-- Transaction details extracted from SMS (amount, merchant, date, category)
-- Your custom categories and notes
-- App preferences and settings
-
-### Where It's Stored
-- All data is stored in a local SQLite database on your device
-- Database is protected by Android's app sandboxing
-- Data is only accessible to Cashiro app
-
-### Data Deletion
-- Uninstalling the app completely removes all data
-- You can delete individual transactions at any time
-- Export your data before uninstalling if you want to keep records
+- **Stored locally only:** Parsed transaction details, custom categories, notes, budgets, and app preferences.
+- **Location:** Local SQLite/Room database protected by Android app sandboxing under package ID `com.management.cash`.
+- **Deletion:** Delete individual entries anytime, use **Delete All Data** in Settings, or uninstall the app to remove all local data.
 
 ## Permissions
 
-### SMS Permission (Read-Only)
-- **Purpose**: To read bank transaction SMS messages
-- **Scope**: Read-only access, we cannot send or modify messages
-- **Processing**: SMS parsing happens entirely on-device
-- **Storage**: Only transaction data is extracted and stored, not full messages
+- **SMS Permission (Read-Only):** Used strictly to parse bank transaction SMS messages on-device. Cashiro X never sends or modifies messages.
+- **Internet Permission:** Used for the optional one-time on-device AI model download and any user-configured endpoints (such as optional backup/sync features you explicitly enable). Core SMS parsing works without internet.
+- **Notifications / Biometrics:** Used only for local transaction alerts and optional app lock.
 
-### Internet Permission
-- **Primary Purpose**: To download the AI model (Qwen 2.5) on first use
-- **Model Download**: One-time download of ~1.5GB model file from CloudFront CDN
-- **App Updates**: Google Play Store variant uses Play Services for app updates (F-Droid variant does not)
-- **After Model Download**: AI works completely offline, no internet required for core features
-- **Your Data**: Never transmitted over the internet, all processing remains on-device
+## Data Export & Optional Backups
 
-### No Other Permissions Required
-- No location tracking
-- No contact access
-- No camera or microphone access
-
-## Third-Party Services
-
-Cashiro does **NOT** use:
-- ❌ Cloud services or APIs (except CDN for model download)
-- ❌ Analytics services (Google Analytics, Firebase, etc.)
-- ❌ Crash reporting services
-- ❌ Advertising networks
-- ❌ Social media SDKs
-- ❌ Payment processors
-
-**Note**: The Google Play Store variant includes Play Services for app updates only. The F-Droid variant has no Google services.
-
-## AI Features
-
-### On-Device AI Assistant
-- Uses MediaPipe's Qwen 2.5 model (1.5GB download)
-- Model runs entirely on your device using MediaPipe LLM Inference
-- After initial download, no internet connection required
-- Conversations are not stored or transmitted
-- AI insights are generated locally from your local transaction data
-- Model file stored in app's private storage
-
-## Data Export
-
-When you export your data:
-- CSV/PDF files are created locally on your device
-- You control where to share or save them
-- No automatic uploads or backups
+- CSV exports and local backups are created on your device under your control.
+- Nothing is uploaded unless you explicitly configure and trigger a backup/sync provider yourself.
 
 ## Open Source Transparency
 
-Cashiro is fully open source:
-- Review our code at [GitHub](https://github.com/ritesh-kanwar/Cashiro)
-- Verify our privacy claims yourself
-- Contribute to make it even better
+Cashiro X is fully open source under **AGPL-3.0**:
+- Source code: [whitecodes001/Cashiro_X](https://github.com/whitecodes001/Cashiro_X)
+- Upstream base: [ritesh-kanwar/Cashiro](https://github.com/ritesh-kanwar/Cashiro)
+- License: [LICENSE](LICENSE)
 
 ## Children's Privacy
 
-Cashiro is not directed at children under 13. We do not knowingly collect information from children.
-
-## Changes to Privacy Policy
-
-Any changes to this privacy policy will be:
-- Updated in the app repository
-- Reflected in the "Last Updated" date
-- Communicated through release notes
+Cashiro X is not directed at children under 13 and does not knowingly collect personal information from children.
 
 ## Contact
 
 For privacy concerns or questions:
-- Open an issue on [GitHub](https://github.com/ritesh-kanwar/Cashiro/issues)
-
-## Summary
-
-**Your financial data stays on your phone. Period.**
-
-- No servers
-- No uploads
-- No tracking
-- No ads
-- Complete privacy
+- Open an issue on [GitHub](https://github.com/whitecodes001/Cashiro_X/issues)
+- Email: `cashiro_devdesk.magazine811@slmails.com`
 
 ---
 
-*Cashiro - Privacy-first expense tracking with on-device AI*
+*Cashiro X — Privacy-first expense tracking, forked from Cashiro under AGPL-3.0*

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Cashiro</string>
+    <string name="app_name">Cashiro X</string>
     <string name="add_transaction">取引を追加</string>
     <string name="add_subscription">サブスクリプションを追加</string>
     <string name="add_transfer">送金を追加</string>

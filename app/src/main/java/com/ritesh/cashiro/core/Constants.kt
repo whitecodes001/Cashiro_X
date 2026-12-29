@@ -80,14 +80,14 @@ object Constants {
      * External Links
      */
     object Links {
-        const val DISCORD_URL = "https://discord.gg/6qaYgpJTg"
-        const val GITHUB_URL = "https://github.com/ritesh-kanwar/Cashiro"
-        const val WEBSITE_URL = "https://ritesh-kanwar.github.io/cashiro.showcase"
-        const val PRIVACY_POLICY_URL = "https://ritesh-kanwar.github.io/cashiro.showcase/privacy"
-        const val TERMS_OF_SERVICE_URL = "https://ritesh-kanwar.github.io/cashiro.showcase/terms"
-        const val FAQ_URL = "https://ritesh-kanwar.github.io/cashiro.showcase/faq"
-        const val GUIDE_URL = "https://ritesh-kanwar.github.io/cashiro.showcase/guides"
-        const val REPORT_BUG_URL = "https://github.com/ritesh-kanwar/Cashiro/issues/new/choose"
+        const val DISCORD_URL = ""
+        const val GITHUB_URL = "https://github.com/whitecodes001/Cashiro_X"
+        const val WEBSITE_URL = "https://github.com/whitecodes001/Cashiro_X"
+        const val PRIVACY_POLICY_URL = "https://github.com/whitecodes001/Cashiro_X/blob/main/PRIVACY.md"
+        const val TERMS_OF_SERVICE_URL = "https://github.com/whitecodes001/Cashiro_X/blob/main/LICENSE"
+        const val FAQ_URL = "https://github.com/whitecodes001/Cashiro_X#readme"
+        const val GUIDE_URL = "https://github.com/whitecodes001/Cashiro_X#quick-start"
+        const val REPORT_BUG_URL = "https://github.com/whitecodes001/Cashiro_X/issues/new/choose"
     }
     object Device {
         val is64Bit = android.os.Build.SUPPORTED_ABIS.firstOrNull()

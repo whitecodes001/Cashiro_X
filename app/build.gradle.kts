@@ -19,7 +19,7 @@ android {
         buildConfig = true
     }
     defaultConfig {
-        applicationId = "com.ritesh.cashiro"
+        applicationId = "com.management.cash"
         minSdk = 26
         targetSdk = 36
         versionCode = 94

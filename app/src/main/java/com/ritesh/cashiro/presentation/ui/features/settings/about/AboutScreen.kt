@@ -186,11 +186,11 @@ fun AboutScreen(
 
                 AboutDeveloperItem(
                     title = stringResource(R.string.developed_by),
-                    subtitle = "modestcat0309@gmail.com",
+                    subtitle = "cashiro_devdesk.magazine811@slmails.com",
                     onClick = {
                         val intent = Intent(Intent.ACTION_SENDTO).apply {
-                            data = "mailto:modestcat0309@gmail.com".toUri()
-                            putExtra(Intent.EXTRA_SUBJECT, "Feedback for Cashiro")
+                            data = "mailto:cashiro_devdesk.magazine811@slmails.com".toUri()
+                            putExtra(Intent.EXTRA_SUBJECT, "Feedback for Cashiro X")
                         }
                         context.startActivity(Intent.createChooser(intent, "Send Email"))
                     },
@@ -223,7 +223,7 @@ fun AboutScreen(
                 ) {
                     AboutListItem(
                         title = stringResource(R.string.website),
-                        subtitle = "cashiro.showcase",
+                        subtitle = "Cashiro X on GitHub",
                         icon = Iconax.Shop,
                         iconColor = orange_dark,
                         iconBackground = orange_light,
@@ -239,7 +239,7 @@ fun AboutScreen(
                     )
                     AboutListItem(
                         title = stringResource(R.string.github),
-                        subtitle = "ritesh-kanwar/Cashiro",
+                        subtitle = "whitecodes001/Cashiro_X",
                         icon = Iconax.Github,
                         iconColor = green_dark,
                         iconBackground = green_light,
@@ -255,15 +255,17 @@ fun AboutScreen(
                     )
                     AboutListItem(
                         title = stringResource(R.string.discord),
-                        subtitle = stringResource(R.string.join_community),
+                        subtitle = "Currently not available",
                         icon = Iconax.Discord,
                         iconColor = purple_dark,
                         iconBackground = purple_light,
-                        isLink = true,
+                        isLink = Constants.Links.DISCORD_URL.isNotBlank(),
                         onClick = {
-                            val intent =
-                                Intent(Intent.ACTION_VIEW, Constants.Links.DISCORD_URL.toUri())
-                            context.startActivity(intent)
+                            if (Constants.Links.DISCORD_URL.isNotBlank()) {
+                                val intent =
+                                    Intent(Intent.ACTION_VIEW, Constants.Links.DISCORD_URL.toUri())
+                                context.startActivity(intent)
+                            }
                         },
                         position = ListItemPosition.Bottom
                     )

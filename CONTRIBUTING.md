@@ -1,137 +1,71 @@
-# Contributing to Cashiro
+# Contributing to Cashiro X
 
-Thank you for your interest in contributing to Cashiro! We welcome contributions from the community.
+Thank you for your interest in contributing to **Cashiro X**! Contributions, bug reports, and new bank parsers are welcome.
 
-## How to Contribute
+## Reporting Bugs
 
-### 🐛 Reporting Bugs
-
-1. Check if the bug has already been reported in [Issues](https://github.com/sarim2000/pennywiseai-tracker/issues)
-2. If not, create a new issue using the bug report template
-3. Include:
+1. Check if the bug has already been reported in [Issues](https://github.com/whitecodes001/Cashiro_X/issues).
+2. If not, open a new issue with:
    - Device model and Android version
    - Steps to reproduce
    - Expected vs actual behavior
-   - Screenshots if applicable
-   - Bank name (if SMS parsing related)
+   - Screenshots (with sensitive details redacted)
+   - Bank name and sanitized SMS sample (if parser-related)
 
-### 💡 Suggesting Features
+## Suggesting Features
 
-1. Check [existing issues](https://github.com/sarim2000/pennywiseai-tracker/issues) for similar suggestions
-2. Create a new issue using the feature request template
-3. Describe the problem it solves and how it would work
+1. Check [existing issues](https://github.com/whitecodes001/Cashiro_X/issues) for similar suggestions.
+2. Open an issue describing the problem it solves and how it should work.
 
-### 🏦 Adding Bank Support
+## Adding Bank Support
 
-To add support for a new bank:
+See [docs/CONTRIBUTING_BANK_PARSERS.md](docs/CONTRIBUTING_BANK_PARSERS.md) for the current modular parser layout:
 
-1. Create a new parser class in `/app/src/main/java/com/pennywiseai/tracker/data/parser/bank/`
-2. Extend the `BankParser` abstract class
-3. Implement required methods:
-   ```kotlin
-   override fun getBankName(): String
-   override fun canHandle(sender: String): Boolean
-   override fun parse(smsBody: String, sender: String, timestamp: Long): ParsedTransaction?
-   ```
-4. Add your parser to `BankParserFactory.parsers` list
-5. Test with real SMS samples
-
-### 💻 Code Contributions
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes
-4. Run tests: `./gradlew test`
-5. Check code style: `./gradlew lint`
-6. Commit using conventional commits:
-   - `feat:` New feature
-   - `fix:` Bug fix
-   - `docs:` Documentation changes
-   - `style:` Code style changes
-   - `refactor:` Code refactoring
-   - `test:` Test additions/changes
-   - `chore:` Build/dependency updates
-7. Push to your fork
-8. Open a Pull Request
-
-### 📋 Pull Request Guidelines
-
-- Keep PRs focused on a single feature or fix
-- Include tests for new functionality
-- Update documentation if needed
-- Ensure all tests pass
-- Follow existing code style and patterns
-- Add screenshots for UI changes
+1. Add a parser class in `parser-core/src/main/kotlin/com/ritesh/parser/core/bank/` extending `BankParser`.
+2. Register it in `BankParserFactory.parsers`.
+3. Add unit tests in `parser-core/src/test/kotlin/com/ritesh/parser/core/bank/`.
+4. Verify with `./gradlew :parser-core:test`.
 
 ## Development Setup
 
 ### Prerequisites
 
 - Android Studio Ladybug or newer
-- JDK 11+
-- Android SDK (API 31+)
+- JDK 17
+- Android SDK (API 36 compile / API 26 min)
 
-### Building the Project
+### Building & Testing
 
 ```bash
 # Clone the repo
-git clone https://github.com/sarim2000/pennywiseai-tracker.git
-cd pennywiseai-tracker
+git clone https://github.com/whitecodes001/Cashiro_X.git
+cd Cashiro_X
 
-# Build debug APK
-./gradlew assembleDebug
+# Run parser tests
+./gradlew :parser-core:test
 
-# Run tests
-./gradlew test
+# Build standard debug APK
+./gradlew assembleStandardDebug
 
 # Check code style
 ./gradlew lint
 ```
 
-### Project Structure
+### Pull Request Guidelines
 
-```
-app/
-├── src/main/java/com/pennywiseai/tracker/
-│   ├── data/
-│   │   ├── database/      # Room database
-│   │   ├── parser/        # SMS parsers
-│   │   └── repository/    # Data repositories
-│   ├── domain/            # Business logic
-│   └── ui/               # Compose UI
-└── build.gradle.kts
-```
+- Follow the workflow in [AGENTS.md](AGENTS.md) when working on changes.
+- Keep PRs focused on a single feature or fix.
+- Include unit tests for parser changes.
+- Never commit secrets, personal SMS dumps, or unredacted PII.
 
-## Testing
+## Contact & Community
 
-- Test with real SMS messages from supported banks
-- Test both light and dark themes
-- Test on different screen sizes
-- Verify offline functionality
+- **GitHub Issues:** [whitecodes001/Cashiro_X Issues](https://github.com/whitecodes001/Cashiro_X/issues)
+- **Email:** `cashiro_devdesk.magazine811@slmails.com`
+- **Discord:** Currently not available
+- **Code of Conduct:** See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-## Community
+## License
 
-[//]: # (- Join our [Discord]&#40;https://discord.gg/H3xWeMWjKQ&#41; for discussions)
-- Follow development updates on [GitHub](https://github.com/ritesh-kanwar/Cashiro)
-
-## Code of Conduct
-
-By participating, you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
-
-Reporting concerns:
-- Prefer a private report via Discord DM to a maintainer/moderator
-- Or open a GitHub issue labeled `conduct` (maintainers will move details to a private channel)
-
-## Recognition
-
-All contributors will be recognized in our README following the [all-contributors](https://github.com/all-contributors/all-contributors) specification.
-
-## Questions?
-
-Feel free to:
-- Open an issue for clarification
-
-[//]: # (- Ask in our [Discord]&#40;https://discord.gg/H3xWeMWjKQ&#41;)
-- Reach out to maintainers
-
-Thank you for helping make Cashiro better! 🚀
+Contributions to Cashiro X are licensed under the **GNU Affero General Public License v3.0** — see [LICENSE](LICENSE).
+Cashiro X is forked from [Cashiro](https://github.com/ritesh-kanwar/Cashiro).

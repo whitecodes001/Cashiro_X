@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Cashiro</string>
+    <string name="app_name">Cashiro X</string>
     <string name="add_transaction">लेन-देन जोड़ें</string>
     <string name="add_subscription">सदस्यता जोड़ें</string>
     <string name="add_transfer">स्थानांतरण जोड़ें</string>
