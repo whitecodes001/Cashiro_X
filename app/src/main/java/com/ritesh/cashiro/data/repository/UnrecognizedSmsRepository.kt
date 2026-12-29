@@ -63,6 +63,10 @@ class UnrecognizedSmsRepository @Inject constructor(
     suspend fun deleteAll() {
         dao.deleteAll()
     }
+
+    suspend fun hardDeleteAll() {
+        dao.hardDeleteAll()
+    }
     
     /**
      * Soft delete a specific message by ID

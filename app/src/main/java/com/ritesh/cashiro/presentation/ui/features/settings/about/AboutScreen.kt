@@ -186,7 +186,7 @@ fun AboutScreen(
 
                 AboutDeveloperItem(
                     title = stringResource(R.string.developed_by),
-                    subtitle = "cashiro_devdesk.magazine811@slmails.com",
+                    subtitle = "Based on Cashiro by Ritesh Kanwar (AGPL-3.0)\ncashiro_devdesk.magazine811@slmails.com",
                     onClick = {
                         val intent = Intent(Intent.ACTION_SENDTO).apply {
                             data = "mailto:cashiro_devdesk.magazine811@slmails.com".toUri()

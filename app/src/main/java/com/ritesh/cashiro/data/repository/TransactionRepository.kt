@@ -123,13 +123,21 @@ class TransactionRepository @Inject constructor(
     suspend fun updateTransaction(transaction: TransactionEntity) =
             transactionDao.updateTransaction(transaction)
 
-    suspend fun deleteTransaction(transaction: TransactionEntity, hardDelete: Boolean = false) {
+    suspend fun deleteTransaction(
+        transaction: TransactionEntity,
+        hardDelete: Boolean = false,
+        skipBalanceReversal: Boolean = false
+    ) {
         if (hardDelete) {
             transactionDao.deleteTransaction(transaction)
         } else {
             transactionDao.softDeleteTransaction(transaction.id)
         }
-        reverseBalanceForDeletion(transaction)
+        if (skipBalanceReversal) {
+            accountBalanceRepository.deleteBalancesByTransactionId(transaction.id)
+        } else {
+            reverseBalanceForDeletion(transaction)
+        }
     }
 
     suspend fun deleteTransactionById(id: Long, hardDelete: Boolean = false) {

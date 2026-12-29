@@ -140,9 +140,12 @@ object BankParserFactory {
         SampathBankParser(),  // Sampath Bank (Sri Lanka)
         EnparaBankParser(),  // Enpara Bank (Turkey)
         SparkasseRheinMaasParser(),  // Sparkasse Rhein-Maas (Germany)
-        AltanaFCUParser()  // Altana FCU (USA)
+        AltanaFCUParser(),  // Altana FCU (USA)
+        // Added Indian Banks & RBI-Authorized PPI Wallets
+        RevolutIndiaParser(),  // Revolut India PPI wallet (REVIN)
+        SBMBankParser()        // SBM Bank India + co-branded CCs (Novio/Niyo/Zet)
         // Add more bank parsers here as we implement them
-    )
+    ) + IndianEntitiesRegistry.additionalBanks + IndianEntitiesRegistry.ppiWallets
 
     /**
      * Returns the appropriate bank parser for the given sender.

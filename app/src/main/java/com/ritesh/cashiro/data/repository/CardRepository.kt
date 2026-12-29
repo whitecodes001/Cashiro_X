@@ -54,6 +54,15 @@ class CardRepository @Inject constructor(
     ): CardEntity {
         val existingCard = cardDao.getCard(bankName, cardLast4)
         if (existingCard != null) {
+            if (isCredit && existingCard.cardType != CardType.CREDIT) {
+                val upgraded = existingCard.copy(
+                    cardType = CardType.CREDIT,
+                    accountLast4 = null,
+                    updatedAt = LocalDateTime.now()
+                )
+                cardDao.updateCard(upgraded)
+                return upgraded
+            }
             return existingCard
         }
         
@@ -151,12 +160,20 @@ class CardRepository @Inject constructor(
         """.trimIndent())
         
         if (card != null) {
-            val updatedCard = card.copy(
-                lastBalance = balance,
-                lastBalanceSource = source?.take(200),  // Limit source length
-                lastBalanceDate = date,
-                updatedAt = LocalDateTime.now()
-            )
+            val updatedCard = if (balance != null) {
+                card.copy(
+                    lastBalance = balance,
+                    lastBalanceSource = source?.take(200),  // Limit source length
+                    lastBalanceDate = date,
+                    updatedAt = LocalDateTime.now()
+                )
+            } else {
+                card.copy(
+                    lastBalanceSource = card.lastBalanceSource ?: source?.take(200),
+                    lastBalanceDate = card.lastBalanceDate ?: date,
+                    updatedAt = LocalDateTime.now()
+                )
+            }
             cardDao.updateCard(updatedCard)
             android.util.Log.d("CardRepository", "Card balance updated successfully")
         } else {

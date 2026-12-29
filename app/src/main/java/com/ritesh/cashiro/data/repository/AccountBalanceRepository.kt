@@ -205,7 +205,8 @@ class AccountBalanceRepository @Inject constructor(
         creditLimit: BigDecimal?,
         isCreditCard: Boolean,
         smsSource: String?,
-        currency: String
+        currency: String,
+        isTransferOutgoing: Boolean? = null
     ): Long {
         return accountBalanceDao.insertTransactionBalance(
             bankName = bankName,
@@ -218,8 +219,17 @@ class AccountBalanceRepository @Inject constructor(
             creditLimit = creditLimit,
             isCreditCard = isCreditCard,
             smsSource = smsSource,
-            currency = currency
+            currency = currency,
+            isTransferOutgoing = isTransferOutgoing
         )
+    }
+
+    suspend fun deleteBalancesByTransactionId(transactionId: Long) {
+        accountBalanceDao.deleteBalancesByTransactionId(transactionId)
+    }
+
+    suspend fun deleteOrphanedBlankAccounts(): Int {
+        return accountBalanceDao.deleteOrphanedBlankAccounts()
     }
 
 
@@ -230,8 +240,10 @@ class AccountBalanceRepository @Inject constructor(
         timestamp: LocalDateTime,
         smsSource: String? = null,
         sourceType: String? = null,
-        currency: String = "INR"
+        currency: String = "INR",
+        isCreditCard: Boolean = false
     ): Long {
+        if (accountLast4.isBlank()) return -1L
         val latest = getLatestBalance(bankName, accountLast4)
         val balanceEntity = AccountBalanceEntity(
             bankName = bankName,
@@ -245,7 +257,7 @@ class AccountBalanceRepository @Inject constructor(
             iconResId = latest?.iconResId ?: 0,
             iconName = latest?.iconName ?: "",
             isWallet = latest?.isWallet ?: false,
-            isCreditCard = latest?.isCreditCard ?: false,
+            isCreditCard = isCreditCard || (latest?.isCreditCard ?: false),
             creditLimit = latest?.creditLimit,
             color = latest?.color ?: "#33B5E5"
         )

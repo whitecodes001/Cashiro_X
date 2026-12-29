@@ -53,7 +53,7 @@ class AccountDetailViewModel @Inject constructor(
         .map { subcats -> subcats.associateBy { it.name } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     
-    private val _selectedDateRange = MutableStateFlow(DateRange.LAST_30_DAYS)
+    private val _selectedDateRange = MutableStateFlow(DateRange.ALL_TIME)
     val selectedDateRange: StateFlow<DateRange> = _selectedDateRange.asStateFlow()
     
     init {

@@ -14,6 +14,7 @@ import com.ritesh.cashiro.data.database.CashiroDatabase
 import com.ritesh.cashiro.data.database.entity.UnrecognizedSmsEntity
 import com.ritesh.cashiro.data.preferences.UserPreferencesRepository
 import com.ritesh.cashiro.data.repository.AccountBalanceRepository
+import com.ritesh.cashiro.data.repository.CardRepository
 import com.ritesh.cashiro.data.repository.LlmRepository
 import com.ritesh.cashiro.data.repository.SubscriptionRepository
 import com.ritesh.cashiro.data.repository.TransactionRepository
@@ -67,6 +68,7 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
     private val transactionRepository: TransactionRepository,
     private val subscriptionRepository: SubscriptionRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
+    private val cardRepository: CardRepository,
     private val llmRepository: LlmRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val unrecognizedSmsRepository: UnrecognizedSmsRepository,
@@ -168,10 +170,14 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
 
             // If force resync, clear existing data first
             if (forceResync) {
-                Log.d(TAG, "Force resync: Clearing existing transactions and account balances...")
+                Log.d(TAG, "Force resync: Clearing existing transactions, balances, cards, and unrecognized SMS...")
                 transactionRepository.deleteAllTransactions()
                 accountBalanceRepository.deleteAllBalances()
+                cardRepository.deleteAllCards()
+                unrecognizedSmsRepository.hardDeleteAll()
                 Log.d(TAG, "Force resync: Database cleared, starting fresh scan")
+            } else {
+                accountBalanceRepository.deleteOrphanedBlankAccounts()
             }
 
             val stats = ProcessingStats()
@@ -342,18 +348,38 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
         // Stage 3: Save — preload invariant tables once, batch DB writes inside withTransaction
         val saveJob = launch(Dispatchers.IO) {
             val scanCache = smsTransactionProcessor.createScanCache()
-            val pendingBatch = ArrayList<ParseResult.Transaction>(50)
+            val pendingBatch = ArrayList<ParseResult>(50)
 
             suspend fun flushBatch() {
                 if (pendingBatch.isEmpty()) return
                 cashiroDatabase.withTransaction {
                     for (item in pendingBatch) {
-                        val success = smsTransactionProcessor.saveParsedTransaction(
-                            item.parsed,
-                            item.smsBody,
-                            scanCache
-                        ).success
-                        if (success) atomicSaved.incrementAndGet()
+                        when (item) {
+                            is ParseResult.Transaction -> {
+                                val success = smsTransactionProcessor.saveParsedTransaction(
+                                    item.parsed,
+                                    item.smsBody,
+                                    scanCache
+                                ).success
+                                if (success) atomicSaved.incrementAndGet()
+                            }
+                            is ParseResult.BalanceUpdate -> {
+                                if (item.accountLast4.isNotBlank()) {
+                                    accountBalanceRepository.insertBalanceUpdate(
+                                        bankName = item.bankName,
+                                        accountLast4 = item.accountLast4,
+                                        balance = item.balance,
+                                        timestamp = item.timestamp,
+                                        currency = item.currency,
+                                        isCreditCard = item.isCreditCard
+                                    )
+                                }
+                            }
+                            is ParseResult.Unrecognized -> {
+                                processUnrecognizedSms(item.sms)
+                            }
+                            else -> {}
+                        }
                     }
                 }
                 pendingBatch.clear()
@@ -369,8 +395,14 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
                                 flushBatch()
                             }
                         }
+                        is ParseResult.BalanceUpdate,
+                        is ParseResult.Unrecognized -> {
+                            pendingBatch.add(result)
+                            if (pendingBatch.size >= 50) {
+                                flushBatch()
+                            }
+                        }
                         is ParseResult.Subscription -> { /* counted during parse */ }
-                        is ParseResult.Unrecognized -> { /* already stored during parse */ }
                         is ParseResult.Skipped -> { /* no-op */ }
                     }
                 }
@@ -445,10 +477,13 @@ private suspend fun parseMessage(sms: SmsMessage): ParseResult {
         }
 
         if (matchingParsers.isEmpty()) {
-            if (senderUpper.endsWith("-T") || senderUpper.endsWith("-S")) {
-                processUnrecognizedSms(sms)
+            return if ((senderUpper.endsWith("-T") || senderUpper.endsWith("-S")) &&
+                SmsFilter.isTransactionMessage(sms.body)
+            ) {
+                ParseResult.Unrecognized(sms)
+            } else {
+                ParseResult.Skipped("No parser found")
             }
-            return ParseResult.Skipped("No parser found")
         }
 
         val firstParser = matchingParsers.first()
@@ -462,6 +497,9 @@ private suspend fun parseMessage(sms: SmsMessage): ParseResult {
         val subscriptionResult = processSubscriptionNotifications(
             firstParser, sms, smsDateTime, isRecentMessage
         )
+        if (subscriptionResult.balanceUpdate != null) {
+            return subscriptionResult.balanceUpdate
+        }
         if (subscriptionResult.shouldSkipTransaction) {
             return ParseResult.Subscription(subscriptionResult.subscriptionCount)
         }
@@ -502,6 +540,15 @@ private sealed class ParseResult {
         val smsBody: String
     ) : ParseResult()
 
+    data class BalanceUpdate(
+        val bankName: String,
+        val accountLast4: String,
+        val balance: BigDecimal,
+        val timestamp: LocalDateTime,
+        val currency: String,
+        val isCreditCard: Boolean
+    ) : ParseResult()
+
     data class Subscription(val count: Int) : ParseResult()
     data class Unrecognized(val sms: SmsMessage) : ParseResult()
     data class Skipped(val reason: String) : ParseResult()
@@ -509,7 +556,8 @@ private sealed class ParseResult {
 
 private data class SubscriptionResult(
     val shouldSkipTransaction: Boolean,
-    val subscriptionCount: Int
+    val subscriptionCount: Int,
+    val balanceUpdate: ParseResult.BalanceUpdate? = null
 )
 
 private suspend fun processSubscriptionNotifications(
@@ -523,22 +571,19 @@ private suspend fun processSubscriptionNotifications(
     // overrides isBalanceUpdateNotification/parseBalanceUpdate in BankParser.
     if (parser.isBalanceUpdateNotification(sms.body)) {
         val balanceUpdateInfo = parser.parseBalanceUpdate(sms.body)
-        if (balanceUpdateInfo != null) {
-            try {
-                accountBalanceRepository.insertBalanceUpdate(
-                    bankName = balanceUpdateInfo.bankName,
-                    accountLast4 = balanceUpdateInfo.accountLast4,
-                    balance = balanceUpdateInfo.balance,
-                    timestamp = balanceUpdateInfo.asOfDate ?: smsDateTime,
-                    currency = parser.getCurrency()
-                )
-                Log.d(TAG, "Saved balance update for ${balanceUpdateInfo.bankName} " +
-                    "(isCreditCard=${balanceUpdateInfo.isCreditCard})")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving balance update for ${parser.getBankName()}: ${e.message}")
-            }
-        }
-        return SubscriptionResult(true, 0) // Skip transaction parsing for balance/statement updates
+        val pendingUpdate = if (balanceUpdateInfo != null && balanceUpdateInfo.accountLast4.isNotBlank()) {
+            Log.d(TAG, "Queued balance update for ${balanceUpdateInfo.bankName} " +
+                "(isCreditCard=${balanceUpdateInfo.isCreditCard})")
+            ParseResult.BalanceUpdate(
+                bankName = balanceUpdateInfo.bankName,
+                accountLast4 = balanceUpdateInfo.accountLast4,
+                balance = balanceUpdateInfo.balance,
+                timestamp = balanceUpdateInfo.asOfDate ?: smsDateTime,
+                currency = parser.getCurrency(),
+                isCreditCard = balanceUpdateInfo.isCreditCard
+            )
+        } else null
+        return SubscriptionResult(true, 0, pendingUpdate) // Skip transaction parsing for balance/statement updates
     }
     // ──────────────────────────────────────────────────────────────────────────
 

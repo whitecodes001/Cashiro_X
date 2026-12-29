@@ -15,14 +15,30 @@ class KotakBankParser : BankParser() {
 
     override fun canHandle(sender: String): Boolean {
         val normalizedSender = sender.uppercase()
+        if (normalizedSender.endsWith("-P")) return false
 
-        // DLT patterns for Kotak Bank
-        return normalizedSender.matches(Regex("^[A-Z]{2}-KOTAKB-[ST]$")) ||
+        // DLT patterns for Kotak Bank & Kotak811 (KOTAKB, KOTAKD, KOTAKC, etc.)
+        return normalizedSender.matches(Regex("^[A-Z]{2}-KOTAK[BDC]?-[ST]$")) ||
+                normalizedSender.matches(Regex("^[A-Z]{2}-KOTAK811-[ST]$")) ||
                 normalizedSender == "KOTAKB" ||
+                normalizedSender == "KOTAKD" ||
+                normalizedSender == "KOTAKC" ||
                 normalizedSender == "KOTAK"
     }
 
     override fun extractMerchant(message: String, sender: String): String? {
+        // Kotak811 format: "Received Rs.909.00 from Satadal Mondal in your Kotak811 a/c XX9636 on 29-Dec-26."
+        val receivedFromInPattern = Regex(
+            """\bfrom\s+([^.\n]+?)\s+in\s+your\s+Kotak""",
+            RegexOption.IGNORE_CASE
+        )
+        receivedFromInPattern.find(message)?.let { match ->
+            val cleaned = cleanMerchantName(match.groupValues[1].trim())
+            if (isValidMerchantName(cleaned)) {
+                return cleaned
+            }
+        }
+
         // Pattern 1: "Sent Rs.X from Kotak Bank AC XXXX to merchant@bank on"
         // Pattern 2: "Received Rs.X in your Kotak Bank AC XXXX from merchant@bank on"
 
@@ -154,8 +170,14 @@ class KotakBankParser : BankParser() {
 
     override fun extractTransactionType(message: String): TransactionType? {
         val lowerMessage = message.lowercase()
+        val isCreditCard = lowerMessage.contains("credit card") || lowerMessage.contains("creditcard")
 
         return when {
+            // Kotak Credit Card payment/refund reduces outstanding -> INCOME
+            isCreditCard && (lowerMessage.contains("credited") || lowerMessage.contains("refund") || lowerMessage.contains("received")) -> TransactionType.INCOME
+            // Kotak Credit Card spends increase outstanding -> CREDIT
+            isCreditCard && (lowerMessage.contains("spent") || lowerMessage.contains("debited") || lowerMessage.contains("charged") || lowerMessage.contains("paid") || lowerMessage.contains("purchase") || lowerMessage.contains("used")) -> TransactionType.CREDIT
+
             // Kotak specific: "Sent Rs.X from Kotak Bank" - money going OUT (EXPENSE)
             // This indicates the user sent money from their Kotak account to someone else
             lowerMessage.contains("sent") && lowerMessage.contains("from kotak") -> TransactionType.EXPENSE
@@ -180,8 +202,8 @@ class KotakBankParser : BankParser() {
     }
 
     override fun extractReference(message: String): String? {
-        // Kotak specific UPI reference pattern
-        val upiRefPattern = Regex("UPI\\s+Ref\\s+([0-9]+)", RegexOption.IGNORE_CASE)
+        // Kotak specific UPI reference pattern ("UPI ref no. 258601455978" or "UPI Ref 123456")
+        val upiRefPattern = Regex("UPI\\s+ref(?:\\s+no\\.?)?\\s*[:\\s]+([0-9]+)", RegexOption.IGNORE_CASE)
         upiRefPattern.find(message)?.let { match ->
             return match.groupValues[1].trim()
         }
@@ -191,9 +213,16 @@ class KotakBankParser : BankParser() {
     }
 
     override fun extractAccountLast4(message: String): String? {
-        // Kotak specific pattern: "AC X0000" or "AC XXXX0000"
+        // Kotak Credit Card / Debit Card pattern: "Credit Card x7768", "Debit Card XX5313"
+        val kotakCardPattern =
+            Regex("(?:Credit|Debit)\\s+Card\\s+[Xx*]*([0-9]{4})\\b", RegexOption.IGNORE_CASE)
+        kotakCardPattern.find(message)?.let { match ->
+            return match.groupValues[1]
+        }
+
+        // Kotak specific pattern: "AC X0000", "a/c XX9636", "AC XXXX0000"
         val kotakAccountPattern =
-            Regex("AC\\s+[X*]*([0-9]{4})(?:\\s|,|\\.)", RegexOption.IGNORE_CASE)
+            Regex("A/?C\\s+[Xx*]*([0-9]{4})(?:\\s|,|\\.|$)", RegexOption.IGNORE_CASE)
         kotakAccountPattern.find(message)?.let { match ->
             return match.groupValues[1]
         }

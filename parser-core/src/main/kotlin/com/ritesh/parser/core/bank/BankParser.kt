@@ -589,46 +589,39 @@ abstract class BankParser {
     protected open fun detectIsCard(message: String): Boolean {
         val lowerMessage = message.lowercase()
 
-        // FIRST: Explicitly exclude account-related patterns - these are NOT cards
-        val accountPatterns = listOf(
-            "a/c",           // Account abbreviation (e.g., "from HDFC Bank A/c 120092")
-            "account",       // Full word account (e.g., "from HDFC Bank Account XX0093")
-            "ac ",           // Account abbreviation with space
-            "acc ",          // Account abbreviation
-            "saving account",
-            "current account",
-            "savings a/c",
-            "current a/c"
-        )
-
-        // If message contains account patterns, it's NOT a card transaction
-        for (pattern in accountPatterns) {
-            if (lowerMessage.contains(pattern)) {
-                return false
-            }
-        }
-
-        // SECOND: Check for actual card-specific patterns
-        val cardPatterns = listOf(
+        // FIRST: Explicit card phrases always identify a card transaction (even if an SMS
+        // also mentions a funding bank account, e.g. "Payment ... credited to Credit Card x7768 from A/c ...")
+        val explicitCardPatterns = listOf(
+            "credit card",
+            "creditcard",
+            "debit card",
             "card ending",
             "card xx",
-            "debit card",
-            "credit card",
             "card no.",
             "card number",
             "card *",
             "card x"
         )
-
-        // Check for card patterns
-        for (pattern in cardPatterns) {
+        for (pattern in explicitCardPatterns) {
             if (lowerMessage.contains(pattern)) {
                 return true
             }
         }
+        if (Regex("""\bcc\s+(?:ending|xx|x*\*?\d|no\.?)""").containsMatchIn(lowerMessage)) {
+            return true
+        }
 
-        // Check for masked card number patterns (e.g., "XXXX1234", "*1234", "ending 1234")
-        // BUT only if we haven't already excluded it as an account transaction
+        // SECOND: Explicitly exclude account-related patterns using word boundaries
+        // (avoids substring false positives like "accepted"/"access" matching "ac "/"acc ")
+        val isAccountMessage = Regex(
+            """\b(?:a/c|account|ac|acc|saving(?:s)?\s+(?:account|a/c)|current\s+(?:account|a/c))\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(lowerMessage)
+        if (isAccountMessage) {
+            return false
+        }
+
+        // THIRD: Masked card number pattern with "ending"
         val maskedCardRegex = Regex("""(?:xx|XX|\*{2,})?\d{4}""")
         if (lowerMessage.contains("ending") && maskedCardRegex.containsMatchIn(message)) {
             return true

@@ -83,6 +83,8 @@ class HomeViewModel @Inject constructor(
     // SMS scanning work progress tracking
     private val _smsScanWorkInfo = MutableStateFlow<WorkInfo?>(null)
     val smsScanWorkInfo: StateFlow<WorkInfo?> = _smsScanWorkInfo.asStateFlow()
+    private var smsWorkLiveData: androidx.lifecycle.LiveData<List<WorkInfo>>? = null
+    private var smsWorkObserver: androidx.lifecycle.Observer<List<WorkInfo>>? = null
 
     private val _homeWidgets = MutableStateFlow<List<HomeWidgetUiModel>>(emptyList())
     val homeWidgets: StateFlow<List<HomeWidgetUiModel>> = _homeWidgets.asStateFlow()
@@ -651,9 +653,11 @@ class HomeViewModel @Inject constructor(
 
     private fun observeWorkProgress() {
         val workManager = WorkManager.getInstance(context)
-
-        // Use getWorkInfosById for more direct observation
-        workManager.getWorkInfosByTagLiveData(OptimizedSmsReaderWorker.WORK_NAME).observeForever { workInfos ->
+        smsWorkObserver?.let { observer ->
+            smsWorkLiveData?.removeObserver(observer)
+        }
+        val liveData = workManager.getWorkInfosByTagLiveData(OptimizedSmsReaderWorker.WORK_NAME)
+        val observer = androidx.lifecycle.Observer<List<WorkInfo>> { workInfos ->
             val currentWork = workInfos.firstOrNull { it.tags.contains(OptimizedSmsReaderWorker.WORK_NAME) }
             if (currentWork != null) {
                 _smsScanWorkInfo.value = currentWork
@@ -673,6 +677,9 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
+        smsWorkLiveData = liveData
+        smsWorkObserver = observer
+        liveData.observeForever(observer)
     }
 
     fun cancelSmsScan() {
@@ -926,6 +933,11 @@ class HomeViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        smsWorkObserver?.let { observer ->
+            smsWorkLiveData?.removeObserver(observer)
+        }
+        smsWorkObserver = null
+        smsWorkLiveData = null
         inAppUpdateManager.cleanup()
     }
 }

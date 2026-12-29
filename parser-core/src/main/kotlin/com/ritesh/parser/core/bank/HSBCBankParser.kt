@@ -25,25 +25,35 @@ class HSBCBankParser : BankParser() {
         sender: String,
         timestamp: Long
     ): ParsedTransaction? {
+        if (smsBody.length > 5000) return null
         if (!canHandle(sender)) return null
+        if (com.ritesh.parser.core.SmsFilter.isNonDebitMandateNotification(smsBody)) return null
         if (!isTransactionMessage(smsBody)) return null
 
         val amount = extractAmount(smsBody) ?: return null
         val transactionType = extractTransactionType(smsBody) ?: return null
         val merchant = extractMerchant(smsBody, sender) ?: "Unknown"
+        val rawAccountLast4 = extractAccountLast4(smsBody)
+        val safeAccountLast4 = rawAccountLast4?.let { extractLast4Digits(it) } ?: rawAccountLast4
+        val creditLimit = if (transactionType == TransactionType.CREDIT) {
+            extractAvailableLimit(smsBody)
+        } else null
 
         return applyDigitalRupeeMapping(
             ParsedTransaction(
                 amount = amount,
                 type = transactionType,
                 merchant = merchant,
-                accountLast4 = extractAccountLast4(smsBody),
+                accountLast4 = safeAccountLast4,
                 balance = extractBalance(smsBody),
+                creditLimit = creditLimit,
                 reference = extractReference(smsBody),
                 smsBody = smsBody,
                 sender = sender,
                 timestamp = timestamp,
-                bankName = getBankName()
+                bankName = getBankName(),
+                isFromCard = detectIsCard(smsBody),
+                currency = getCurrency()
             )
         )
     }

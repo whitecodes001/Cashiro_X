@@ -22,7 +22,7 @@ abstract class AccountBalanceDao {
     @Query("""
         SELECT * FROM account_balances 
         WHERE bank_name = :bankName AND account_last4 = :accountLast4
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 1
     """)
     abstract suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity?
@@ -95,7 +95,10 @@ abstract class AccountBalanceDao {
             t.amount AS transactionAmount,
             t.transaction_type AS transactionType,
             t.balance_after AS transactionBalanceAfter,
-            t.is_deleted AS isDeleted
+            t.is_deleted AS isDeleted,
+            t.from_account AS transactionFromAccount,
+            t.to_account AS transactionToAccount,
+            t.account_number AS transactionAccountNumber
         FROM account_balances ab
         LEFT JOIN transactions t ON t.id = ab.transaction_id
         WHERE ab.bank_name = :bankName AND ab.account_last4 = :accountLast4
@@ -135,7 +138,8 @@ abstract class AccountBalanceDao {
         creditLimit: BigDecimal?,
         isCreditCard: Boolean,
         smsSource: String?,
-        currency: String
+        currency: String,
+        isTransferOutgoing: Boolean? = null
     ): Long {
         val latest = getLatestBalance(bankName, accountLast4)
         val previous = getLatestBalanceOnOrBefore(bankName, accountLast4, timestamp)
@@ -153,7 +157,8 @@ abstract class AccountBalanceDao {
             currentBalance = previousForBalance?.balance ?: BigDecimal.ZERO,
             amount = amount,
             transactionType = transactionType,
-            isCreditCard = accountIsCreditCard
+            isCreditCard = accountIsCreditCard,
+            isTransferOutgoing = isTransferOutgoing
         )
 
         val balanceId = insertBalance(
@@ -243,13 +248,22 @@ abstract class AccountBalanceDao {
             val amount = row.transactionAmount
             val transactionType = row.transactionType?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }
             val isDeleted = row.isDeleted == true
+            val isTransferOutgoing = if (transactionType == TransactionType.TRANSFER) {
+                when {
+                    row.transactionFromAccount == accountLast4 -> true
+                    row.transactionToAccount == accountLast4 -> false
+                    row.transactionFromAccount == null && row.transactionAccountNumber == accountLast4 -> true
+                    else -> null
+                }
+            } else null
             
             val recalculated = if (amount != null && transactionType != null && !isDeleted) {
                 calculateTransactionBalance(
                     currentBalance = runningBalance,
                     amount = amount,
                     transactionType = transactionType,
-                    isCreditCard = row.isCreditCard
+                    isCreditCard = row.isCreditCard,
+                    isTransferOutgoing = isTransferOutgoing
                 )
             } else {
                 runningBalance
@@ -277,13 +291,13 @@ abstract class AccountBalanceDao {
     @Query("""
         SELECT * FROM account_balances 
         WHERE bank_name = :bankName AND account_last4 = :accountLast4
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 1
     """)
     abstract fun getLatestBalanceFlow(bankName: String, accountLast4: String): Flow<AccountBalanceEntity?>
     
     @Query("""
-        SELECT DISTINCT 
+        SELECT 
             ab1.id,
             ab1.bank_name,
             ab1.account_last4,
@@ -303,18 +317,21 @@ abstract class AccountBalanceDao {
             ab1.is_sample
         FROM account_balances ab1
         INNER JOIN (
-            SELECT bank_name, account_last4, MAX(timestamp) as max_timestamp
-            FROM account_balances
+            SELECT bank_name, account_last4, MAX(id) as max_id
+            FROM account_balances a
+            INNER JOIN (
+                SELECT bank_name as b, account_last4 as acc, MAX(timestamp) as max_ts
+                FROM account_balances
+                WHERE TRIM(account_last4) != ''
+                GROUP BY bank_name, account_last4
+            ) latest ON a.bank_name = latest.b AND a.account_last4 = latest.acc AND a.timestamp = latest.max_ts
             GROUP BY bank_name, account_last4
-        ) ab2 
-        ON ab1.bank_name = ab2.bank_name 
-        AND ab1.account_last4 = ab2.account_last4 
-        AND ab1.timestamp = ab2.max_timestamp
+        ) ab2 ON ab1.id = ab2.max_id
         ORDER BY ab1.balance DESC
     """)
     abstract fun getAllLatestBalances(): Flow<List<AccountBalanceEntity>>
     
-    @Query("SELECT * FROM account_balances ORDER BY timestamp DESC")
+    @Query("SELECT * FROM account_balances ORDER BY timestamp DESC, id DESC")
     abstract fun getAllBalances(): Flow<List<AccountBalanceEntity>>
     
     @Query("DELETE FROM account_balances")
@@ -322,9 +339,15 @@ abstract class AccountBalanceDao {
     
     @Query("DELETE FROM account_balances WHERE is_sample = 1")
     abstract suspend fun deleteSampleBalances()
+
+    @Query("DELETE FROM account_balances WHERE TRIM(account_last4) = ''")
+    abstract suspend fun deleteOrphanedBlankAccounts(): Int
+
+    @Query("DELETE FROM account_balances WHERE transaction_id = :transactionId")
+    abstract suspend fun deleteBalancesByTransactionId(transactionId: Long)
     
     @Query("""
-        SELECT DISTINCT 
+        SELECT 
             ab1.id,
             ab1.bank_name,
             ab1.account_last4,
@@ -344,32 +367,35 @@ abstract class AccountBalanceDao {
             ab1.is_sample
         FROM account_balances ab1
         INNER JOIN (
-            SELECT bank_name, account_last4, MAX(timestamp) as max_timestamp
-            FROM account_balances
-            WHERE strftime('%Y-%m', timestamp/1000, 'unixepoch') = strftime('%Y-%m', 'now')
+            SELECT bank_name, account_last4, MAX(id) as max_id
+            FROM account_balances a
+            INNER JOIN (
+                SELECT bank_name as b, account_last4 as acc, MAX(timestamp) as max_ts
+                FROM account_balances
+                WHERE TRIM(account_last4) != ''
+                AND strftime('%Y-%m', timestamp/1000, 'unixepoch') = strftime('%Y-%m', 'now')
+                GROUP BY bank_name, account_last4
+            ) latest ON a.bank_name = latest.b AND a.account_last4 = latest.acc AND a.timestamp = latest.max_ts
             GROUP BY bank_name, account_last4
-        ) ab2 
-        ON ab1.bank_name = ab2.bank_name 
-        AND ab1.account_last4 = ab2.account_last4 
-        AND ab1.timestamp = ab2.max_timestamp
+        ) ab2 ON ab1.id = ab2.max_id
         ORDER BY ab1.balance DESC
     """)
     abstract fun getCurrentMonthLatestBalances(): Flow<List<AccountBalanceEntity>>
     
     @Query("""
-        SELECT SUM(balance) as total FROM (
-            SELECT DISTINCT 
-                ab1.balance
-            FROM account_balances ab1
+        SELECT SUM(ab1.balance) as total
+        FROM account_balances ab1
+        INNER JOIN (
+            SELECT bank_name, account_last4, MAX(id) as max_id
+            FROM account_balances a
             INNER JOIN (
-                SELECT bank_name, account_last4, MAX(timestamp) as max_timestamp
+                SELECT bank_name as b, account_last4 as acc, MAX(timestamp) as max_ts
                 FROM account_balances
+                WHERE TRIM(account_last4) != ''
                 GROUP BY bank_name, account_last4
-            ) ab2 
-            ON ab1.bank_name = ab2.bank_name 
-            AND ab1.account_last4 = ab2.account_last4 
-            AND ab1.timestamp = ab2.max_timestamp
-        )
+            ) latest ON a.bank_name = latest.b AND a.account_last4 = latest.acc AND a.timestamp = latest.max_ts
+            GROUP BY bank_name, account_last4
+        ) ab2 ON ab1.id = ab2.max_id
     """)
     abstract fun getTotalBalance(): Flow<BigDecimal?>
     
@@ -377,7 +403,7 @@ abstract class AccountBalanceDao {
         SELECT * FROM account_balances
         WHERE bank_name = :bankName AND account_last4 = :accountLast4
         AND timestamp >= :startDate AND timestamp <= :endDate
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, id DESC
     """)
     abstract fun getBalanceHistory(
         bankName: String,
@@ -388,6 +414,7 @@ abstract class AccountBalanceDao {
     
     @Query("""
         SELECT COUNT(DISTINCT bank_name || account_last4) FROM account_balances
+        WHERE TRIM(account_last4) != ''
     """)
     abstract fun getAccountCount(): Flow<Int>
     
@@ -402,7 +429,7 @@ abstract class AccountBalanceDao {
     
     @Query("""SELECT * FROM account_balances 
         WHERE bank_name = :bankName AND account_last4 = :accountLast4
-        ORDER BY timestamp DESC""")
+        ORDER BY timestamp DESC, id DESC""")
     abstract suspend fun getBalanceHistoryForAccount(bankName: String, accountLast4: String): List<AccountBalanceEntity>
     
     @Query("DELETE FROM account_balances WHERE id = :id")
@@ -428,7 +455,7 @@ abstract class AccountBalanceDao {
     @Query("""
         SELECT * FROM account_balances
         WHERE account_last4 = :accountLast4
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 1
     """)
     abstract suspend fun getAccountByLast4(accountLast4: String): AccountBalanceEntity?
@@ -459,19 +486,27 @@ data class AccountBalanceTransactionInfo(
     val transactionAmount: BigDecimal?,
     val transactionType: String?,
     val transactionBalanceAfter: BigDecimal?,
-    val isDeleted: Boolean?
+    val isDeleted: Boolean?,
+    val transactionFromAccount: String? = null,
+    val transactionToAccount: String? = null,
+    val transactionAccountNumber: String? = null
 )
 
 private fun calculateTransactionBalance(
     currentBalance: BigDecimal,
     amount: BigDecimal,
     transactionType: TransactionType,
-    isCreditCard: Boolean
+    isCreditCard: Boolean,
+    isTransferOutgoing: Boolean? = null
 ): BigDecimal {
     return when {
         isCreditCard && transactionType == TransactionType.INCOME ->
             (currentBalance - amount).max(BigDecimal.ZERO)
         isCreditCard -> currentBalance + amount
+        transactionType == TransactionType.TRANSFER && isTransferOutgoing == true ->
+            (currentBalance - amount).max(BigDecimal.ZERO)
+        transactionType == TransactionType.TRANSFER && isTransferOutgoing == false ->
+            currentBalance + amount
         transactionType == TransactionType.INCOME || transactionType == TransactionType.CREDIT || transactionType == TransactionType.BORROWED -> currentBalance + amount
         transactionType == TransactionType.EXPENSE || transactionType == TransactionType.INVESTMENT || transactionType == TransactionType.LENT ->
             (currentBalance - amount).max(BigDecimal.ZERO)

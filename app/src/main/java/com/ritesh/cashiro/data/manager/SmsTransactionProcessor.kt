@@ -180,7 +180,11 @@ class SmsTransactionProcessor @Inject constructor(
                 }
                 if (candidateForReplacement != null) {
                     Log.d(TAG, "Replacing UPI transaction ${candidateForReplacement.id} with incoming from ${entity.bankName}")
-                    transactionRepository.deleteTransaction(candidateForReplacement, hardDelete = false)
+                    transactionRepository.deleteTransaction(
+                        candidateForReplacement,
+                        hardDelete = false,
+                        skipBalanceReversal = true
+                    )
                 } else {
                     val upiDuplicate = upiCandidates.any { existing ->
                         TransactionDeduplication.isSameUpiTransaction(existing, entity)

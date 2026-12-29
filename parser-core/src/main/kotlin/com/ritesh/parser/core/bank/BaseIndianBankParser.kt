@@ -210,8 +210,8 @@ abstract class BaseIndianBankParser : BankParser() {
             return null
         }
 
-        // Extract account last 4 digits
-        val accountLast4 = extractAccountLast4(message)
+        // Extract account last 4 digits — skip if missing to avoid creating blank ghost accounts
+        val accountLast4 = extractAccountLast4(message)?.takeIf { it.isNotBlank() } ?: return null
 
         // Extract balance amount
         // Patterns: "is Rs. 12,345", "Avl Bal Rs 12345"
@@ -219,7 +219,7 @@ abstract class BaseIndianBankParser : BankParser() {
 
         return BalanceUpdateInfo(
             bankName = getBankName(),
-            accountLast4 = accountLast4 ?: "",
+            accountLast4 = accountLast4,
             balance = balance
         )
     }

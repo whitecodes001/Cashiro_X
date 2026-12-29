@@ -39,6 +39,9 @@ interface UnrecognizedSmsDao {
     
     @Query("UPDATE unrecognized_sms SET is_deleted = 1")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM unrecognized_sms")
+    suspend fun hardDeleteAll()
     
     @Query("UPDATE unrecognized_sms SET is_deleted = 1 WHERE id = :id")
     suspend fun softDeleteById(id: Long)
