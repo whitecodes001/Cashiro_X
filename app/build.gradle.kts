@@ -22,7 +22,7 @@ android {
         applicationId = "com.management.cash"
         minSdk = 26
         targetSdk = 36
-        versionCode = 94
+        versionCode = (project.findProperty("ciVersionCode") as? String)?.toIntOrNull() ?: 94
         versionName = "2.1.61-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -45,6 +45,17 @@ android {
 
 
     signingConfigs {
+        create("debugCi") {
+            // Fixed debug-only keystore so CI builds install on top of each other without conflicts.
+            // Never use for Play Store production releases.
+            val debugCiFile = file("debug-ci.keystore")
+            if (debugCiFile.exists()) {
+                storeFile = debugCiFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         create("release") {
             // Default to values from local.properties if available
             val localPropertiesFile = rootProject.file("local.properties")
@@ -97,6 +108,12 @@ android {
 
 
     buildTypes {
+        debug {
+            val debugCiConfig = signingConfigs.getByName("debugCi")
+            if (debugCiConfig.storeFile?.exists() == true) {
+                signingConfig = debugCiConfig
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -104,12 +121,27 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            val releaseConfig = signingConfigs.getByName("release")
+            val debugCiConfig = signingConfigs.getByName("debugCi")
+            signingConfig = if (releaseConfig.storeFile?.exists() == true) {
+                releaseConfig
+            } else if (debugCiConfig.storeFile?.exists() == true) {
+                debugCiConfig
+            } else {
+                releaseConfig
+            }
             
             // Include debug symbols for native crashes
             ndk {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Compress native libraries (.so) inside APKs to significantly reduce download/file size
+            useLegacyPackaging = true
         }
     }
     compileOptions {
@@ -240,7 +272,7 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
-    implementation(libs.androidx.ui.tooling)
+    debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
     
     // Markdown support

@@ -83,6 +83,55 @@ class SmsTransactionProcessor @Inject constructor(
     }
 
     /**
+     * Preloaded read-only/append-only cache used during bulk SMS scans so invariant
+     * tables (rules, merchant mappings, active subscriptions, account suffixes) are
+     * queried once per scan instead of once per transaction.
+     */
+    data class ScanCache(
+        val merchantCategories: Map<String, String>,
+        val rulesByType: Map<com.ritesh.cashiro.data.database.entity.TransactionType, List<com.ritesh.cashiro.domain.model.rule.TransactionRule>>,
+        val activeSubscriptionsByMerchant: Map<String, List<com.ritesh.cashiro.data.database.entity.SubscriptionEntity>>,
+        val knownAccountsByBank: MutableMap<String, MutableSet<String>>
+    )
+
+    suspend fun createScanCache(): ScanCache {
+        val merchantCategories = merchantMappingRepository.getAllMappingsMap()
+        val allActiveRules = ruleRepository.getActiveRules()
+        val rulesByType = com.ritesh.cashiro.data.database.entity.TransactionType.entries.associateWith { type ->
+            allActiveRules.filter { rule ->
+                val hasTypeCondition = rule.conditions.any { it.field == com.ritesh.cashiro.domain.model.rule.TransactionField.TYPE }
+                if (!hasTypeCondition) {
+                    true
+                } else {
+                    rule.conditions.any { condition ->
+                        condition.field == com.ritesh.cashiro.domain.model.rule.TransactionField.TYPE &&
+                            when (condition.operator) {
+                                com.ritesh.cashiro.domain.model.rule.ConditionOperator.EQUALS ->
+                                    condition.value.equals(type.name, ignoreCase = true)
+                                com.ritesh.cashiro.domain.model.rule.ConditionOperator.IN ->
+                                    condition.value.split(",").map { it.trim() }.any { it.equals(type.name, ignoreCase = true) }
+                                com.ritesh.cashiro.domain.model.rule.ConditionOperator.NOT_EQUALS ->
+                                    !condition.value.equals(type.name, ignoreCase = true)
+                                com.ritesh.cashiro.domain.model.rule.ConditionOperator.NOT_IN ->
+                                    !condition.value.split(",").map { it.trim() }.any { it.equals(type.name, ignoreCase = true) }
+                                else -> false
+                            }
+                    }
+                }
+            }
+        }
+        val activeSubsByMerchant = subscriptionRepository.getActiveSubscriptionsList()
+            .groupBy { it.merchantName.lowercase() }
+        val knownAccounts = accountBalanceRepository.getKnownAccountsByBank()
+        return ScanCache(
+            merchantCategories = merchantCategories,
+            rulesByType = rulesByType,
+            activeSubscriptionsByMerchant = activeSubsByMerchant,
+            knownAccountsByBank = knownAccounts
+        )
+    }
+
+    /**
      * Saves a parsed transaction to the database with all necessary processing:
      * - Duplicate detection
      * - Merchant mapping
@@ -92,7 +141,8 @@ class SmsTransactionProcessor @Inject constructor(
      */
     suspend fun saveParsedTransaction(
         parsedTransaction: ParsedTransaction,
-        smsBody: String
+        smsBody: String,
+        scanCache: ScanCache? = null
     ): ProcessingResult {
         return try {
             // Convert to entity
@@ -143,7 +193,11 @@ class SmsTransactionProcessor @Inject constructor(
             }
 
             // Check for custom merchant mapping
-            val customCategory = merchantMappingRepository.getCategoryForMerchant(entity.merchantName)
+            val customCategory = if (scanCache != null) {
+                scanCache.merchantCategories[entity.merchantName]
+            } else {
+                merchantMappingRepository.getCategoryForMerchant(entity.merchantName)
+            }
             val entityWithMapping = if (customCategory != null) {
                 Log.d(TAG, "Found custom category mapping: ${entity.merchantName} -> $customCategory")
                 entity.copy(category = customCategory)
@@ -152,10 +206,14 @@ class SmsTransactionProcessor @Inject constructor(
             }
 
             // Apply rule engine to the transaction
-            val activeRules = ruleRepository.getActiveRulesByType(entityWithMapping.transactionType)
+            val activeRules = if (scanCache != null) {
+                scanCache.rulesByType[entityWithMapping.transactionType].orEmpty()
+            } else {
+                ruleRepository.getActiveRulesByType(entityWithMapping.transactionType)
+            }
 
             // Check if this transaction should be blocked
-            val blockingRule = ruleEngine.shouldBlockTransaction(
+            val blockingRule = if (activeRules.isEmpty()) null else ruleEngine.shouldBlockTransaction(
                 entityWithMapping,
                 smsBody,
                 activeRules
@@ -166,21 +224,33 @@ class SmsTransactionProcessor @Inject constructor(
                 return ProcessingResult(false, reason = "Blocked by rule: ${blockingRule.name}")
             }
 
-            val (entityWithRules, ruleApplications) = ruleEngine.evaluateRules(
-                entityWithMapping,
-                smsBody,
-                activeRules
-            )
+            val (entityWithRules, ruleApplications) = if (activeRules.isEmpty()) {
+                entityWithMapping to emptyList()
+            } else {
+                ruleEngine.evaluateRules(
+                    entityWithMapping,
+                    smsBody,
+                    activeRules
+                )
+            }
 
             if (ruleApplications.isNotEmpty()) {
                 Log.d(TAG, "Applied ${ruleApplications.size} rules to transaction")
             }
 
             // Check if this transaction matches an active subscription
-            val matchedSubscription = subscriptionRepository.matchTransactionToSubscription(
-                entityWithRules.merchantName,
-                entityWithRules.amount
-            )
+            val matchedSubscription = if (scanCache != null) {
+                scanCache.activeSubscriptionsByMerchant[entityWithRules.merchantName.lowercase()]
+                    ?.firstOrNull { sub ->
+                        val tolerance = sub.amount.multiply(java.math.BigDecimal("0.05"))
+                        sub.amount.subtract(entityWithRules.amount).abs() <= tolerance
+                    }
+            } else {
+                subscriptionRepository.matchTransactionToSubscription(
+                    entityWithRules.merchantName,
+                    entityWithRules.amount
+                )
+            }
 
             val finalEntity = if (matchedSubscription != null) {
                 Log.d(TAG, "Transaction matched to active subscription: ${matchedSubscription.merchantName}")
@@ -192,7 +262,11 @@ class SmsTransactionProcessor @Inject constructor(
             } else {
                 entityWithRules
             }
-            val finalEntityForInsert = accountBalanceRepository.resolveEntityAccountNumber(finalEntity, parsedTransaction)
+            val finalEntityForInsert = accountBalanceRepository.resolveEntityAccountNumber(
+                finalEntity,
+                parsedTransaction,
+                scanCache?.knownAccountsByBank
+            )
 
             val rowId = transactionRepository.insertTransaction(finalEntityForInsert)
             if (rowId != -1L) {

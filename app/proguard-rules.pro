@@ -115,3 +115,15 @@
 -dontwarn com.tom_roush.pdfbox.filter.JPXFilter
 -dontwarn com.tom_roush.pdfbox.pdmodel.graphics.image.SampledImageReader
 -dontwarn com.gemalto.jp2.JP2Decoder
+
+# Gson (Backup/Restore & Cloud Sync reflection)
+-keepattributes Signature
+-keepattributes *Annotation*
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keep class com.ritesh.cashiro.data.backup.** { *; }
+-keep class com.ritesh.cashiro.data.cloud.CloudModels { *; }
+-keep class com.ritesh.cashiro.data.cloud.**$* { *; }

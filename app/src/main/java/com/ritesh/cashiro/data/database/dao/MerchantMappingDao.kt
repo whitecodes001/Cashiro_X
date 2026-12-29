@@ -22,6 +22,9 @@ interface MerchantMappingDao {
     @Query("SELECT * FROM merchant_mappings ORDER BY merchant_name ASC")
     fun getAllMappings(): Flow<List<MerchantMappingEntity>>
     
+    @Query("SELECT * FROM merchant_mappings")
+    suspend fun getAllMappingsList(): List<MerchantMappingEntity>
+
     @Query("SELECT COUNT(*) FROM merchant_mappings")
     suspend fun getMappingCount(): Int
     

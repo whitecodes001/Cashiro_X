@@ -5,10 +5,12 @@ import android.net.Uri
 import android.provider.Telephony
 import android.util.Log
 import androidx.hilt.work.HiltWorker
+import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.ritesh.cashiro.BuildConfig
+import com.ritesh.cashiro.data.database.CashiroDatabase
 import com.ritesh.cashiro.data.database.entity.UnrecognizedSmsEntity
 import com.ritesh.cashiro.data.preferences.UserPreferencesRepository
 import com.ritesh.cashiro.data.repository.AccountBalanceRepository
@@ -44,6 +46,9 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.measureTimeMillis
 
 /**
@@ -58,6 +63,7 @@ import kotlin.system.measureTimeMillis
 class OptimizedSmsReaderWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
+    private val cashiroDatabase: CashiroDatabase,
     private val transactionRepository: TransactionRepository,
     private val subscriptionRepository: SubscriptionRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
@@ -66,6 +72,8 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
     private val unrecognizedSmsRepository: UnrecognizedSmsRepository,
     private val smsTransactionProcessor: SmsTransactionProcessor
 ) : CoroutineWorker(appContext, workerParams) {
+
+    private val senderParsersCache = ConcurrentHashMap<String, List<com.ritesh.parser.core.bank.BankParser>>()
 
     companion object {
         const val TAG = "OptimizedSmsReaderWorker"
@@ -123,7 +131,8 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
      * causing incorrect balance calculations.
      */
     private fun calculateParseParallelism(availableCores: Int): Int {
-        return maxOf(1, availableCores - 1)
+        // Keep CPU usage cool during large SMS scans instead of saturating all cores
+        return minOf(2, maxOf(1, availableCores / 2))
     }
 
     data class ProcessingStats(
@@ -304,19 +313,22 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
     ) = coroutineScope {
         val totalBatches = (stats.totalMessages + batchSize - 1) / batchSize
 
-        val inputChannel = Channel<SmsMessage>(Channel.UNLIMITED)
-        val outputChannel = Channel<ParseResult>(Channel.UNLIMITED)
+        val inputChannel = Channel<SmsMessage>(capacity = 128)
+        val outputChannel = Channel<ParseResult>(capacity = 256)
 
-        val atomicProcessed = java.util.concurrent.atomic.AtomicInteger(0)
+        val atomicProcessed = AtomicInteger(0)
+        val atomicParsed = AtomicInteger(0)
+        val atomicSaved = AtomicInteger(0)
+        val saveDone = AtomicBoolean(false)
 
-        // Stage 1: Feed — stream messages into input channel
+        // Stage 1: Feed — stream messages into bounded input channel
         val feedJob = launch {
             streamSmsToChannel(inputChannel, scanStartTime)
             streamRcsToChannel(inputChannel, scanStartTime)
             inputChannel.close()
         }
 
-        // Stage 2: Parse — N coroutines pull from input, parse, emit results
+        // Stage 2: Parse — bounded parallelism keeps CPU cool
         val parseJobs = (0 until parseParallelism).map { _ ->
             launch(Dispatchers.IO) {
                 for (msg in inputChannel) {
@@ -327,52 +339,70 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
             }
         }
 
-        // Stage 3: Save — single coroutine, sequential DB writes
-        var parsedCount = 0
-        var savedCount = 0
-        val saveJob = launch {
-            for (result in outputChannel) {
-                when (result) {
-                    is ParseResult.Transaction -> {
-                        parsedCount++
+        // Stage 3: Save — preload invariant tables once, batch DB writes inside withTransaction
+        val saveJob = launch(Dispatchers.IO) {
+            val scanCache = smsTransactionProcessor.createScanCache()
+            val pendingBatch = ArrayList<ParseResult.Transaction>(50)
+
+            suspend fun flushBatch() {
+                if (pendingBatch.isEmpty()) return
+                cashiroDatabase.withTransaction {
+                    for (item in pendingBatch) {
                         val success = smsTransactionProcessor.saveParsedTransaction(
-                            result.parsed,
-                            result.smsBody
+                            item.parsed,
+                            item.smsBody,
+                            scanCache
                         ).success
-                        if (success) savedCount++
+                        if (success) atomicSaved.incrementAndGet()
                     }
-                    is ParseResult.Subscription -> { /* counted during parse */ }
-                    is ParseResult.Unrecognized -> { /* already stored during parse */ }
-                    is ParseResult.Skipped -> { /* no-op */ }
                 }
+                pendingBatch.clear()
+            }
+
+            try {
+                for (result in outputChannel) {
+                    when (result) {
+                        is ParseResult.Transaction -> {
+                            atomicParsed.incrementAndGet()
+                            pendingBatch.add(result)
+                            if (pendingBatch.size >= 50) {
+                                flushBatch()
+                            }
+                        }
+                        is ParseResult.Subscription -> { /* counted during parse */ }
+                        is ParseResult.Unrecognized -> { /* already stored during parse */ }
+                        is ParseResult.Skipped -> { /* no-op */ }
+                    }
+                }
+                flushBatch()
+            } finally {
+                saveDone.set(true)
             }
         }
 
-        // Progress monitoring
+        // Progress monitoring — throttled to 300ms and kept alive through Stage 3 save
         val progressJob = launch {
-            var lastReported = 0
-            while (atomicProcessed.get() < stats.totalMessages) {
+            while (!saveDone.get()) {
                 val current = atomicProcessed.get()
-                if (current - lastReported >= PROGRESS_REPORT_INTERVAL || current >= stats.totalMessages) {
-                    stats.processedMessages = current
-                    stats.parsedTransactions = parsedCount
-                    stats.savedTransactions = savedCount
-                    stats.updateMessagesPerSecond()
-                    setProgress(
-                        workDataOf(
-                            PROGRESS_TOTAL to stats.totalMessages,
-                            PROGRESS_PROCESSED to current,
-                            PROGRESS_PARSED to parsedCount,
-                            PROGRESS_SAVED to savedCount,
-                            PROGRESS_TIME_ELAPSED to stats.updateTimeElapsed(),
-                            PROGRESS_ESTIMATED_TIME_REMAINING to stats.getEstimatedTimeRemaining(),
-                            PROGRESS_CURRENT_BATCH to (current + batchSize - 1) / batchSize,
-                            PROGRESS_TOTAL_BATCHES to totalBatches
-                        )
+                val parsedCount = atomicParsed.get()
+                val savedCount = atomicSaved.get()
+                stats.processedMessages = current
+                stats.parsedTransactions = parsedCount
+                stats.savedTransactions = savedCount
+                stats.updateMessagesPerSecond()
+                setProgress(
+                    workDataOf(
+                        PROGRESS_TOTAL to stats.totalMessages,
+                        PROGRESS_PROCESSED to current,
+                        PROGRESS_PARSED to parsedCount,
+                        PROGRESS_SAVED to savedCount,
+                        PROGRESS_TIME_ELAPSED to stats.updateTimeElapsed(),
+                        PROGRESS_ESTIMATED_TIME_REMAINING to stats.getEstimatedTimeRemaining(),
+                        PROGRESS_CURRENT_BATCH to (current + batchSize - 1) / batchSize,
+                        PROGRESS_TOTAL_BATCHES to totalBatches
                     )
-                    lastReported = current
-                }
-                delay(50)
+                )
+                delay(300)
             }
         }
 
@@ -382,6 +412,8 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
         saveJob.join()
         progressJob.cancel()
 
+        val parsedCount = atomicParsed.get()
+        val savedCount = atomicSaved.get()
         stats.processedMessages = stats.totalMessages
         stats.parsedTransactions = parsedCount
         stats.savedTransactions = savedCount
@@ -404,15 +436,16 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
 private suspend fun parseMessage(sms: SmsMessage): ParseResult {
     return try {
         val senderUpper = sms.sender.uppercase()
-        val isKnownBank = BankParserFactory.isKnownBankSender(sms.sender)
+        val matchingParsers = senderParsersCache.getOrPut(sms.sender) {
+            BankParserFactory.getParsers(sms.sender)
+        }
+        val isKnownBank = matchingParsers.isNotEmpty()
         if (senderUpper.endsWith("-P") || (senderUpper.endsWith("-G") && !isKnownBank)) {
             return ParseResult.Skipped("Promotional/government message")
         }
 
-        val matchingParsers = BankParserFactory.getParsers(sms.sender)
         if (matchingParsers.isEmpty()) {
-            val upperSender = sms.sender.uppercase()
-            if (upperSender.endsWith("-T") || upperSender.endsWith("-S")) {
+            if (senderUpper.endsWith("-T") || senderUpper.endsWith("-S")) {
                 processUnrecognizedSms(sms)
             }
             return ParseResult.Skipped("No parser found")

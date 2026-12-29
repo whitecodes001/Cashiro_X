@@ -31,6 +31,9 @@ class SubscriptionRepository @Inject constructor(
     
     fun getActiveSubscriptions(): Flow<List<SubscriptionEntity>> = 
         subscriptionDao.getActiveSubscriptions()
+
+    suspend fun getActiveSubscriptionsList(): List<SubscriptionEntity> =
+        subscriptionDao.getSubscriptionsByStateList(SubscriptionState.ACTIVE)
     
     fun getUpcomingSubscriptions(daysAhead: Int = 7): Flow<List<SubscriptionEntity>> {
         val futureDate = LocalDate.now().plusDays(daysAhead.toLong())

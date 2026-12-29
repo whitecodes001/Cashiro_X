@@ -34,6 +34,10 @@ class MerchantMappingRepository @Inject constructor(
         return merchantMappingDao.getAllMappings()
     }
     
+    suspend fun getAllMappingsMap(): Map<String, String> {
+        return merchantMappingDao.getAllMappingsList().associate { it.merchantName to it.category }
+    }
+
     suspend fun getMappingCount(): Int {
         return merchantMappingDao.getMappingCount()
     }

@@ -60,6 +60,7 @@ RELEASE_NOTES.md
 # Keystore files (never commit these!)
 *.jks
 *.keystore
+!app/debug-ci.keystore
 release.properties
 
 *.pem

@@ -40,7 +40,19 @@ class AccountBalanceRepository @Inject constructor(
         return accountBalanceDao.getLatestBalanceOnOrBefore(bankName, accountLast4, timestamp)
     }
 
-    suspend fun resolveAccountLast4(bankName: String, accountLast4: String): String {
+    suspend fun getKnownAccountsByBank(): MutableMap<String, MutableSet<String>> {
+        val map = mutableMapOf<String, MutableSet<String>>()
+        for (pair in accountBalanceDao.getAllBankAccountPairs()) {
+            map.getOrPut(pair.bankName) { mutableSetOf() }.add(pair.accountLast4)
+        }
+        return map
+    }
+
+    suspend fun resolveAccountLast4(
+        bankName: String,
+        accountLast4: String,
+        knownAccounts: MutableMap<String, MutableSet<String>>? = null
+    ): String {
         if (accountLast4.isBlank()) {
             return accountLast4
         }
@@ -52,6 +64,18 @@ class AccountBalanceRepository @Inject constructor(
         if (accountLast4.length >= 4) {
             val fullLast4 = accountLast4.takeLast(4)
             val suffix3 = fullLast4.takeLast(3)
+            if (knownAccounts != null) {
+                val bankSet = knownAccounts.getOrPut(bankName) { mutableSetOf() }
+                if (bankSet.contains(suffix3)) {
+                    val existingFullMatches = bankSet.filter { it.length >= 4 && it.endsWith(suffix3) }
+                    if (existingFullMatches.isEmpty() || existingFullMatches == listOf(fullLast4)) {
+                        accountBalanceDao.mergeShortAccountIntoFull(bankName, suffix3, fullLast4)
+                        bankSet.remove(suffix3)
+                    }
+                }
+                bankSet.add(fullLast4)
+                return fullLast4
+            }
             if (accountBalanceDao.hasAccountLast4(bankName, suffix3)) {
                 val existingFullMatches = accountBalanceDao.getAccountLast4sEndingWith(bankName, suffix3)
                 // Merge only if no other 4-digit account shares this 3-digit suffix
@@ -62,17 +86,24 @@ class AccountBalanceRepository @Inject constructor(
             return fullLast4
         }
 
-        val matches = accountBalanceDao.getAccountLast4sEndingWith(bankName, accountLast4)
-        return if (matches.size == 1) matches.first() else accountLast4
+        val matches = if (knownAccounts != null) {
+            knownAccounts[bankName]?.filter { it.length >= 4 && it.endsWith(accountLast4) } ?: emptyList()
+        } else {
+            accountBalanceDao.getAccountLast4sEndingWith(bankName, accountLast4)
+        }
+        val resolved = if (matches.size == 1) matches.first() else accountLast4
+        knownAccounts?.getOrPut(bankName) { mutableSetOf() }?.add(resolved)
+        return resolved
     }
 
     suspend fun resolveEntityAccountNumber(
         entity: TransactionEntity,
-        parsedTransaction: ParsedTransaction
+        parsedTransaction: ParsedTransaction,
+        knownAccounts: MutableMap<String, MutableSet<String>>? = null
     ): TransactionEntity {
         if (!parsedTransaction.isFromCard && entity.bankName != null && entity.accountNumber != null) {
             return entity.copy(
-                accountNumber = resolveAccountLast4(entity.bankName, entity.accountNumber)
+                accountNumber = resolveAccountLast4(entity.bankName, entity.accountNumber, knownAccounts)
             )
         }
         return entity

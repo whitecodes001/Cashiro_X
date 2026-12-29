@@ -35,6 +35,9 @@ abstract class AccountBalanceDao {
     """)
     abstract suspend fun getAccountLast4sEndingWith(bankName: String, suffix: String): List<String>
 
+    @Query("SELECT DISTINCT bank_name, account_last4 FROM account_balances")
+    abstract suspend fun getAllBankAccountPairs(): List<BankAccountPair>
+
     @Query("""
         SELECT EXISTS(
             SELECT 1 FROM account_balances
@@ -441,6 +444,11 @@ abstract class AccountBalanceDao {
     abstract suspend fun getEarliestBalance(bankName: String, accountLast4: String): AccountBalanceEntity?
 }
 
+
+data class BankAccountPair(
+    @ColumnInfo(name = "bank_name") val bankName: String,
+    @ColumnInfo(name = "account_last4") val accountLast4: String
+)
 
 data class AccountBalanceTransactionInfo(
     val id: Long,
