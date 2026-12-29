@@ -15,7 +15,7 @@ class RevolutIndiaParser : BaseIndianBankParser() {
     override fun getBankName() = "Revolut India"
 
     override fun canHandle(sender: String): Boolean {
-        val normalized = sender.uppercase()
+        val normalized = sender.uppercase().trim()
         if (normalized.endsWith("-P")) return false
         return normalized.matches(Regex("^[A-Z]{2}-REVIN-[ST]$")) ||
             normalized.matches(Regex("^[A-Z]{2}-REVOLT-[ST]$")) ||

@@ -130,4 +130,46 @@ class NewIndianEntitiesAndFixesTest {
         val mandateSms = "UPI AutoPay mandate of INR 499.00 created for Netflix on HSBC A/c XX5678."
         assertNull(hsbc.parse(mandateSms, "VK-HSBCIN-S", 2L))
     }
+
+    @Test
+    fun `axis beneficiary neft is debit with beneficiary merchant and no ghost account`() {
+        val sms1 = "Your NEFT txn with Ref. No. AXOMB25202001781 for INR 2500.00 is credited to beneficiary Raise Securi, A/c no. XX3883 on 09-09-26 at 01:32:36 IST - Axis Bank"
+        val p1 = BankParserFactory.getParsers("AD-AXISBK-S").firstNotNullOfOrNull {
+            it.parse(sms1, "AD-AXISBK-S", 1L)
+        }
+        assertNotNull(p1)
+        assertEquals("Axis Bank", p1!!.bankName)
+        assertEquals(BigDecimal("2500.00"), p1.amount)
+        assertEquals(TransactionType.EXPENSE, p1.type)
+        assertEquals("Raise Securi", p1.merchant)
+        assertNull(p1.accountLast4)
+
+        val sms2 = "Your NEFT txn with Ref. No. AXOMB25002100121 for INR 3885.00 is credited to beneficiary Shaikh Aasif, A/c no. XX2751 on 07-09-26 at 15:41:42 IST - Axis Bank"
+        val p2 = BankParserFactory.getParsers("AX-AXISBK-S").firstNotNullOfOrNull {
+            it.parse(sms2, "AX-AXISBK-S", 2L)
+        }
+        assertNotNull(p2)
+        assertEquals(BigDecimal("3885.00"), p2!!.amount)
+        assertEquals(TransactionType.EXPENSE, p2.type)
+        assertEquals("Shaikh Aasif", p2.merchant)
+        assertNull(p2.accountLast4)
+    }
+
+    @Test
+    fun `revolut and kotak screenshot variants all parse cleanly`() {
+        val samples = listOf(
+            "JD-REVIN-S" to "₹18 debited on 26 December 2026 4:39 PM IST. Available balance: ₹161. Not you? Contact support in-app or at support-india@revolut.com - Revolut India",
+            "JD-REVIN-S" to "₹77 credited to your account via UPI on 29 December 2026 8:50 AM IST from Satadal Mondal. Balance: ₹77 - Revolut India",
+            "JD-REVIN-S" to "₹122 credited to your account via UPI on 29 December 2026 4:30 AM IST from Satadal Mondal. Balance: ₹122 - Revolut India",
+            "JD-REVIN-S" to "₹314 credited to your account via UPI on 29 December 2026 4:28 AM IST from Satadal Mondal. Balance: ₹314 - Revolut India",
+            "JX-REVIN-S" to "₹680 credited to your account via UPI on 29 December 2026 7:04 PM IST from SATADAL MONDAL. Balance: ₹680 - Revolut India",
+            "JX-KOTAKD-S" to "Received Rs.889.00 from Satadal Mondal in your Kotak811 a/c XX9636 on 29-Dec-26. UPI ref no. 009043828785. View balance: https://kotk.in/KOTAKD/KB6YyF -Kotak"
+        )
+        for ((sender, body) in samples) {
+            val parsed = BankParserFactory.getParsers(sender).firstNotNullOfOrNull {
+                it.parse(body, sender, 1L)
+            }
+            assertNotNull(parsed, "Failed to parse $sender: $body")
+        }
+    }
 }

@@ -14,7 +14,7 @@ class KotakBankParser : BankParser() {
     override fun getBankName() = "Kotak Bank"
 
     override fun canHandle(sender: String): Boolean {
-        val normalizedSender = sender.uppercase()
+        val normalizedSender = sender.uppercase().trim()
         if (normalizedSender.endsWith("-P")) return false
 
         // DLT patterns for Kotak Bank & Kotak811 (KOTAKB, KOTAKD, KOTAKC, etc.)

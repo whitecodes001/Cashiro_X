@@ -272,8 +272,33 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
             """.trimIndent()
             )
 
-            // Clean up old unrecognized SMS entries
+            // Reprocess any previously unrecognized SMS whose sender is now supported
             try {
+                val existingUnrecognized = unrecognizedSmsRepository.getAllVisibleList()
+                val resolvedIds = mutableListOf<Long>()
+                var rescuedCount = 0
+                val rescueCache = if (existingUnrecognized.isNotEmpty()) smsTransactionProcessor.createScanCache() else null
+                for (item in existingUnrecognized) {
+                    val parsers = senderParsersCache.getOrPut(item.sender) {
+                        BankParserFactory.getParsers(item.sender)
+                    }
+                    if (parsers.isNotEmpty()) {
+                        val ts = item.receivedAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        val parsed = parsers.firstNotNullOfOrNull { it.parse(item.smsBody, item.sender, ts) }
+                        if (parsed != null) {
+                            val result = smsTransactionProcessor.saveParsedTransaction(parsed, item.smsBody, rescueCache)
+                            if (result.success) {
+                                rescuedCount++
+                                stats.savedTransactions++
+                            }
+                        }
+                        resolvedIds.add(item.id)
+                    }
+                }
+                if (resolvedIds.isNotEmpty()) {
+                    unrecognizedSmsRepository.hardDeleteByIds(resolvedIds)
+                    Log.d(TAG, "Pruned ${resolvedIds.size} newly supported unrecognized SMS (rescued $rescuedCount)")
+                }
                 unrecognizedSmsRepository.cleanupOldEntries()
                 Log.d(TAG, "Cleaned up old unrecognized SMS entries")
             } catch (e: Exception) {

@@ -21,6 +21,9 @@ interface UnrecognizedSmsDao {
     
     @Query("SELECT * FROM unrecognized_sms WHERE is_deleted = 0 ORDER BY received_at DESC")
     fun getAllVisible(): Flow<List<UnrecognizedSmsEntity>>
+
+    @Query("SELECT * FROM unrecognized_sms WHERE is_deleted = 0 ORDER BY received_at ASC")
+    suspend fun getAllVisibleList(): List<UnrecognizedSmsEntity>
     
     @Query("SELECT * FROM unrecognized_sms ORDER BY received_at DESC")
     fun getAllUnrecognizedSms(): Flow<List<UnrecognizedSmsEntity>>
@@ -42,6 +45,9 @@ interface UnrecognizedSmsDao {
 
     @Query("DELETE FROM unrecognized_sms")
     suspend fun hardDeleteAll()
+
+    @Query("DELETE FROM unrecognized_sms WHERE id IN (:ids)")
+    suspend fun hardDeleteByIds(ids: List<Long>)
     
     @Query("UPDATE unrecognized_sms SET is_deleted = 1 WHERE id = :id")
     suspend fun softDeleteById(id: Long)

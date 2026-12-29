@@ -29,6 +29,8 @@ class UnrecognizedSmsRepository @Inject constructor(
      * Get all visible messages (including reported, excluding deleted)
      */
     fun getAllVisible(): Flow<List<UnrecognizedSmsEntity>> = dao.getAllVisible()
+
+    suspend fun getAllVisibleList(): List<UnrecognizedSmsEntity> = dao.getAllVisibleList()
     
     /**
      * Get first unreported message
@@ -66,6 +68,12 @@ class UnrecognizedSmsRepository @Inject constructor(
 
     suspend fun hardDeleteAll() {
         dao.hardDeleteAll()
+    }
+
+    suspend fun hardDeleteByIds(ids: List<Long>) {
+        if (ids.isNotEmpty()) {
+            dao.hardDeleteByIds(ids)
+        }
     }
     
     /**

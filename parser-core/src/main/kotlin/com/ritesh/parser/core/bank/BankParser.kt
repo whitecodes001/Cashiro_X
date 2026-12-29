@@ -284,6 +284,13 @@ abstract class BankParser {
         }
 
         return when {
+            // Outgoing NEFT/IMPS/RTGS transfers phrased as "credited to beneficiary/payee/recipient"
+            // are debits leaving the user's account, not incoming credits.
+            lowerMessage.contains("credited to beneficiary") ||
+                lowerMessage.contains("credited to benef ") ||
+                lowerMessage.contains("credited to payee") ||
+                lowerMessage.contains("credited to recipient") -> TransactionType.EXPENSE
+
             lowerMessage.contains("debited") -> TransactionType.EXPENSE
             lowerMessage.contains("withdrawn") -> TransactionType.EXPENSE
             lowerMessage.contains("spent") -> TransactionType.EXPENSE
@@ -371,6 +378,17 @@ abstract class BankParser {
      * Extracts merchant/payee information.
      */
     protected open fun extractMerchant(message: String, sender: String): String? {
+        val beneficiaryPattern = Regex(
+            """\bcredited\s+to\s+(?:beneficiary|payee|recipient)\s+([^,.\n]+?)(?:,\s*A/?c|\s+A/?c|\s+on\s+|$)""",
+            RegexOption.IGNORE_CASE
+        )
+        beneficiaryPattern.find(message)?.let { match ->
+            val merchant = cleanMerchantName(match.groupValues[1].trim())
+            if (isValidMerchantName(merchant)) {
+                return merchant
+            }
+        }
+
         for (pattern in CompiledPatterns.Merchant.ALL_PATTERNS) {
             pattern.find(message)?.let { match ->
                 val merchant = cleanMerchantName(match.groupValues[1].trim())
@@ -447,7 +465,7 @@ abstract class BankParser {
      * or a recipient/beneficiary/counterparty account rather than the user's own account.
      */
     protected fun isRecipientOrReferenceMatch(fullMessage: String, matchStart: Int): Boolean {
-        val prefixStart = (matchStart - 30).coerceAtLeast(0)
+        val prefixStart = (matchStart - 70).coerceAtLeast(0)
         val prefix = fullMessage.substring(prefixStart, matchStart).lowercase()
         val fullLower = fullMessage.lowercase()
 
@@ -458,6 +476,12 @@ abstract class BankParser {
 
         val recipientPrefix = Regex("""\b(?:beneficiary|benef|benf|payee|recipient|sender|remitter|fvg\s+benf|transferred\s+(?:to|into)|sent\s+(?:to|into)|paid\s+to)(?:\s+(?:bank|the|your|a))?\s*$""")
         if (recipientPrefix.containsMatchIn(prefix)) {
+            return true
+        }
+
+        // Handles intervening name, e.g. "beneficiary Raise Securi, A/c no. XX3883"
+        val namedBeneficiaryPrefix = Regex("""\b(?:beneficiary|benef|benf|payee|recipient)\s+(?!.*\b(?:from|your|debited)\b)[^.\n]{1,50}$""")
+        if (namedBeneficiaryPrefix.containsMatchIn(prefix)) {
             return true
         }
 
