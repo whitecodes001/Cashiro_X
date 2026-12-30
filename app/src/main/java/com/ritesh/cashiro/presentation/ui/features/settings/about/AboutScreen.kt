@@ -167,7 +167,7 @@ fun AboutScreen(
                     )
 
                     Text(
-                        text = stringResource(R.string.version_format, BuildConfig.VERSION_NAME, settingsViewModel.databaseVersion),
+                        text = "${stringResource(R.string.version_format, BuildConfig.VERSION_NAME, settingsViewModel.databaseVersion)} • ${BuildConfig.VERSION_CODENAME}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(0.7f)
                     )

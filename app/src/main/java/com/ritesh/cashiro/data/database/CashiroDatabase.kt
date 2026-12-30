@@ -11,6 +11,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.ritesh.cashiro.data.database.converter.Converters
 import com.ritesh.cashiro.data.database.dao.AccountBalanceDao
+import com.ritesh.cashiro.data.database.dao.AccountSuffixMappingDao
 import com.ritesh.cashiro.data.database.dao.BankNotificationDao
 import com.ritesh.cashiro.data.database.dao.CardDao
 import com.ritesh.cashiro.data.database.dao.CategoryDao
@@ -19,6 +20,7 @@ import com.ritesh.cashiro.data.database.dao.ChatSessionDao
 
 import com.ritesh.cashiro.data.database.dao.ExchangeRateDao
 import com.ritesh.cashiro.data.database.dao.MerchantMappingDao
+import com.ritesh.cashiro.data.database.dao.PendingPspTransactionDao
 import com.ritesh.cashiro.data.database.dao.RuleApplicationDao
 import com.ritesh.cashiro.data.database.dao.RuleDao
 import com.ritesh.cashiro.data.database.dao.SubcategoryDao
@@ -30,6 +32,7 @@ import com.ritesh.cashiro.data.database.dao.WebhookCursorDao
 import com.ritesh.cashiro.data.database.dao.WebhookLogDao
 import com.ritesh.cashiro.data.database.dao.WebhookProfileDao
 import com.ritesh.cashiro.data.database.entity.AccountBalanceEntity
+import com.ritesh.cashiro.data.database.entity.AccountSuffixMappingEntity
 import com.ritesh.cashiro.data.database.entity.BankNotificationEntity
 import com.ritesh.cashiro.data.database.entity.BudgetCategoryLimitEntity
 import com.ritesh.cashiro.data.database.entity.BudgetEntity
@@ -40,6 +43,7 @@ import com.ritesh.cashiro.data.database.entity.ChatSession
 
 import com.ritesh.cashiro.data.database.entity.ExchangeRateEntity
 import com.ritesh.cashiro.data.database.entity.MerchantMappingEntity
+import com.ritesh.cashiro.data.database.entity.PendingPspTransactionEntity
 import com.ritesh.cashiro.data.database.entity.RuleApplicationEntity
 import com.ritesh.cashiro.data.database.entity.RuleEntity
 import com.ritesh.cashiro.data.database.entity.SubcategoryEntity
@@ -83,9 +87,11 @@ import com.ritesh.cashiro.data.database.entity.WebhookProfileEntity
             WebhookCursorEntity::class,
             BankNotificationEntity::class,
             com.ritesh.cashiro.data.database.entity.LendBorrowPersonEntity::class,
-            com.ritesh.cashiro.data.database.entity.LendBorrowTransactionEntity::class
+            com.ritesh.cashiro.data.database.entity.LendBorrowTransactionEntity::class,
+            AccountSuffixMappingEntity::class,
+            PendingPspTransactionEntity::class
         ],
-        version = 62,
+        version = 63,
     exportSchema = true,
     autoMigrations =
         [
@@ -133,6 +139,8 @@ abstract class CashiroDatabase : RoomDatabase() {
     abstract fun webhookCursorDao(): WebhookCursorDao
     abstract fun bankNotificationDao(): BankNotificationDao
     abstract fun lendBorrowDao(): com.ritesh.cashiro.data.database.dao.LendBorrowDao
+    abstract fun accountSuffixMappingDao(): AccountSuffixMappingDao
+    abstract fun pendingPspTransactionDao(): PendingPspTransactionDao
 
     companion object {
         const val DATABASE_NAME = "pennywise_database"
@@ -172,7 +180,9 @@ MIGRATION_55_56,
                                 MIGRATION_57_58,
                                 MIGRATION_58_59,
                                 MIGRATION_59_60,
-                                MIGRATION_60_61
+                                MIGRATION_60_61,
+                                MIGRATION_61_62,
+                                MIGRATION_62_63
                             )
                             .build()
                     INSTANCE = instance
@@ -666,6 +676,64 @@ MIGRATION_55_56,
                             datetime('now'), datetime('now')
                         )
                         """.trimIndent()
+                    )
+                }
+            }
+
+        /**
+         * Manual migration from version 62 to 63.
+         * Adds multi-source ingestion metadata & reference index on transactions,
+         * plus account_suffix_mappings and pending_psp_transactions tables.
+         */
+        val MIGRATION_62_63 =
+            object : Migration(62, 63) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE transactions ADD COLUMN source_type TEXT NOT NULL DEFAULT 'NATIVE_BANK'"
+                    )
+                    db.execSQL(
+                        "ALTER TABLE transactions ADD COLUMN source_confidence REAL NOT NULL DEFAULT 0.8"
+                    )
+                    db.execSQL(
+                        "ALTER TABLE transactions ADD COLUMN counterparty_vpa TEXT"
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS index_transactions_reference ON transactions (reference)"
+                    )
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS account_suffix_mappings (
+                            account_suffix TEXT PRIMARY KEY NOT NULL,
+                            bank_name TEXT NOT NULL,
+                            canonical_last4 TEXT NOT NULL,
+                            is_credit_card INTEGER NOT NULL DEFAULT 0,
+                            created_at TEXT NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS pending_psp_transactions (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                            amount TEXT NOT NULL,
+                            merchant_name TEXT NOT NULL,
+                            transaction_type TEXT NOT NULL,
+                            date_time TEXT NOT NULL,
+                            sender TEXT NOT NULL,
+                            raw_body TEXT NOT NULL,
+                            suggested_bank_name TEXT NOT NULL,
+                            account_suffix TEXT NOT NULL,
+                            reference TEXT,
+                            counterparty_vpa TEXT,
+                            currency TEXT NOT NULL DEFAULT 'INR',
+                            transaction_hash TEXT NOT NULL,
+                            is_resolved INTEGER NOT NULL DEFAULT 0,
+                            created_at TEXT NOT NULL
+                        )
+                        """.trimIndent()
+                    )
+                    db.execSQL(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS index_pending_psp_transactions_transaction_hash ON pending_psp_transactions (transaction_hash)"
                     )
                 }
             }

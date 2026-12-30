@@ -159,7 +159,14 @@ class AUBankParser : BaseIndianBankParser() {
         val lowerMessage = message.lowercase()
 
         return when {
-            // Credit card transactions (must be checked before generic "spent" keyword)
+            // Credit card bill payments & refunds reduce outstanding -> INCOME
+            lowerMessage.contains("credit card") &&
+                (lowerMessage.contains("credited") ||
+                    (lowerMessage.contains("payment") && lowerMessage.contains("received")) ||
+                    lowerMessage.contains("refund") ||
+                    lowerMessage.contains("reversal")) -> TransactionType.INCOME
+
+            // Credit card spends (must be checked before generic "spent" keyword)
             lowerMessage.contains("credit card") -> TransactionType.CREDIT
 
             // Income keywords

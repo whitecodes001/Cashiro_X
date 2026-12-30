@@ -2,8 +2,11 @@ package com.ritesh.parser.core.bank
 
 import com.ritesh.parser.core.CompiledPatterns
 import com.ritesh.parser.core.Constants
+import com.ritesh.parser.core.PspGatewayDetector
+import com.ritesh.parser.core.SlotExtractorFallback
 import com.ritesh.parser.core.SmsFilter
 import com.ritesh.parser.core.ParsedTransaction
+import com.ritesh.parser.core.TransactionSource
 import com.ritesh.parser.core.TransactionType
 import java.math.BigDecimal
 import java.time.LocalDateTime
@@ -66,41 +69,64 @@ abstract class BankParser {
             return null
         }
 
-        val amount = extractAmount(smsBody)
-        if (amount == null) {
-            return null
+        val slots by lazy { SlotExtractorFallback.extract(smsBody) }
+
+        val amount = extractAmount(smsBody) ?: slots.amount ?: return null
+
+        val lowerBody = smsBody.lowercase()
+        val rawType = extractTransactionType(smsBody) ?: slots.direction ?: return null
+        val type = if (rawType == TransactionType.INCOME && isOutgoingBeneficiaryTransfer(lowerBody)) {
+            TransactionType.EXPENSE
+        } else {
+            rawType
         }
 
-        val type = extractTransactionType(smsBody)
-        if (type == null) {
-            return null
-        }
+        val isCard = detectIsCard(smsBody)
+        val isCreditCardContext = type == TransactionType.CREDIT ||
+            (isCard && (lowerBody.contains("credit card") || lowerBody.contains("creditcard") ||
+                Regex("""\bcc\s+(?:ending|xx|x*\*?\d|no\.?)""").containsMatchIn(lowerBody)))
 
-        // Extract available limit for credit card transactions
-        val availableLimit = if (type == TransactionType.CREDIT) {
-            val limit = extractAvailableLimit(smsBody)
-            limit
+        // Extract available limit for both credit card spends and CC bill payments
+        val availableLimit = if (isCreditCardContext) {
+            extractAvailableLimit(smsBody)
         } else {
             null
         }
 
-        val rawAccountLast4 = extractAccountLast4(smsBody)
-        val safeAccountLast4 = rawAccountLast4?.let { extractLast4Digits(it) } ?: rawAccountLast4
+        val rawAccountLast4 = extractAccountLast4(smsBody) ?: slots.accountLast4
+        val normalizedAccountLast4 = rawAccountLast4?.let { extractLast4Digits(it) } ?: rawAccountLast4
+        val safeAccountLast4 = sanitizeExtractedAccountLast4(smsBody, normalizedAccountLast4)
+
+        val vpa = PspGatewayDetector.extractVpa(smsBody)
+        val isPsp = PspGatewayDetector.isPspGatewayAlert(sender, smsBody)
+        val merchant = extractMerchant(smsBody, sender) ?: slots.merchant ?: vpa
+        val reference = extractReference(smsBody) ?: slots.utrReference
+        val balance = extractBalance(smsBody) ?: slots.balance
+
+        var confidence = 0.7f
+        if (safeAccountLast4 != null) confidence += 0.1f
+        if (reference != null) confidence += 0.1f
+        if (balance != null) confidence += 0.1f
+        if (isPsp) confidence = (confidence - 0.3f).coerceAtLeast(0.35f)
 
         val parsed = ParsedTransaction(
             amount = amount,
             type = type,
-            merchant = extractMerchant(smsBody, sender),
-            reference = extractReference(smsBody),
+            merchant = merchant,
+            reference = reference,
             accountLast4 = safeAccountLast4,
-            balance = extractBalance(smsBody),
-            creditLimit = availableLimit,  // TODO: This is actually available limit, will be fixed in SmsReaderWorker
+            balance = balance,
+            creditLimit = availableLimit,
             smsBody = smsBody,
             sender = sender,
             timestamp = timestamp,
             bankName = getBankName(),
-            isFromCard = detectIsCard(smsBody),
-            currency = getCurrency()
+            isFromCard = isCard,
+            currency = getCurrency(),
+            sourceType = if (isPsp) TransactionSource.PSP_GATEWAY else TransactionSource.NATIVE_BANK,
+            confidence = confidence.coerceIn(0f, 1f),
+            vpa = vpa,
+            isPspGateway = isPsp
         )
 
         return applyDigitalRupeeMapping(parsed)
@@ -283,33 +309,19 @@ abstract class BankParser {
             return TransactionType.INVESTMENT
         }
 
+        if (isOutgoingBeneficiaryTransfer(lowerMessage)) {
+            return TransactionType.EXPENSE
+        }
+
         return when {
-            // Outgoing NEFT/IMPS/RTGS transfers phrased as "credited to beneficiary/payee/recipient"
-            // are debits leaving the user's account, not incoming credits.
-            lowerMessage.contains("credited to beneficiary") ||
-                lowerMessage.contains("credited to benef ") ||
-                lowerMessage.contains("credited to payee") ||
-                lowerMessage.contains("credited to recipient") -> TransactionType.EXPENSE
-
-            lowerMessage.contains("debited") -> TransactionType.EXPENSE
-            lowerMessage.contains("withdrawn") -> TransactionType.EXPENSE
-            lowerMessage.contains("spent") -> TransactionType.EXPENSE
-            lowerMessage.contains("charged") -> TransactionType.EXPENSE
-            lowerMessage.contains("paid") -> TransactionType.EXPENSE
-            lowerMessage.contains("purchase") -> TransactionType.EXPENSE
-            lowerMessage.contains("deducted") -> TransactionType.EXPENSE
-
-            lowerMessage.contains("credited") -> TransactionType.INCOME
-            lowerMessage.contains("deposited") -> TransactionType.INCOME
-            lowerMessage.contains("received") -> TransactionType.INCOME
-            lowerMessage.contains("refund") -> TransactionType.INCOME
-            lowerMessage.contains("cashback") && !lowerMessage.contains("earn cashback") -> TransactionType.INCOME
-
             lowerMessage.contains("digital rupee") && lowerMessage.contains("unloaded") -> TransactionType.EXPENSE
             lowerMessage.contains("digital rupee") && lowerMessage.contains("loaded") -> TransactionType.INCOME
-
-            else -> null
+            else -> SlotExtractorFallback.classifyDirectionStrict(message)
         }
+    }
+
+    protected fun isOutgoingBeneficiaryTransfer(lowerMessage: String): Boolean {
+        return SlotExtractorFallback.isOutgoingBeneficiaryPhrasing(lowerMessage)
     }
 
     /**
@@ -461,31 +473,64 @@ abstract class BankParser {
     }
 
     /**
+     * Rejects an extracted account suffix when every occurrence in [smsBody] sits inside a
+     * recipient/beneficiary/reference context (protecting subclasses that override
+     * [extractAccountLast4] without calling [isRecipientOrReferenceMatch]).
+     */
+    protected fun sanitizeExtractedAccountLast4(smsBody: String, extracted: String?): String? {
+        if (extracted.isNullOrBlank()) return null
+        // Preserve non-numeric virtual wallet keys like "eINR"
+        if (extracted.none { it.isDigit() }) return extracted
+
+        val occurrenceRegex = Regex(Regex.escape(extracted), RegexOption.IGNORE_CASE)
+        val matches = occurrenceRegex.findAll(smsBody).toList()
+        if (matches.isEmpty()) return extracted
+
+        val hasOwnedOccurrence = matches.any { !isRecipientOrReferenceMatch(smsBody, it.range.first) }
+        return if (hasOwnedOccurrence) extracted else null
+    }
+
+    /**
      * Rejects matches whose preceding context indicates a reference/helpline number
      * or a recipient/beneficiary/counterparty account rather than the user's own account.
      */
     protected fun isRecipientOrReferenceMatch(fullMessage: String, matchStart: Int): Boolean {
-        val prefixStart = (matchStart - 70).coerceAtLeast(0)
+        val prefixStart = (matchStart - 80).coerceAtLeast(0)
         val prefix = fullMessage.substring(prefixStart, matchStart).lowercase()
         val fullLower = fullMessage.lowercase()
 
-        val referencePrefix = Regex("""\b(?:txn\s*id|transaction\s*id|utr|rrn|ref(?:\s*no)?|umn|call)\s*[:\-]?\s*$""")
+        val accTail = """(?:\s+(?:bank|the|your|a|a/?c|acct|account|no\.?|number|ending|with|in))*[\s:\-x*]*$"""
+
+        val referencePrefix = Regex("""\b(?:txn\s*id|transaction\s*id|utr|rrn|ref(?:\s*no\.?)?|umn|call)$accTail""")
         if (referencePrefix.containsMatchIn(prefix)) {
             return true
         }
 
-        val recipientPrefix = Regex("""\b(?:beneficiary|benef|benf|payee|recipient|sender|remitter|fvg\s+benf|transferred\s+(?:to|into)|sent\s+(?:to|into)|paid\s+to)(?:\s+(?:bank|the|your|a))?\s*$""")
+        val recipientPrefix = Regex("""\b(?:beneficiary|benef|benf|payee|recipient|sender|remitter|fvg\s+benf|transferred\s+(?:to|into)|sent\s+(?:to|into)|paid\s+to)$accTail""")
         if (recipientPrefix.containsMatchIn(prefix)) {
             return true
         }
 
-        // Handles intervening name, e.g. "beneficiary Raise Securi, A/c no. XX3883"
-        val namedBeneficiaryPrefix = Regex("""\b(?:beneficiary|benef|benf|payee|recipient)\s+(?!.*\b(?:from|your|debited)\b)[^.\n]{1,50}$""")
+        // Handles intervening name & optional "no.", e.g. "beneficiary Raise Securi, A/c no. XX3883"
+        val namedBeneficiaryPrefix = Regex("""\b(?:beneficiary|benef|benf|payee|recipient)\s+(?!.*\b(?:from|your|debited)\b)(?:no\.?|[^.\n]){1,55}$""")
         if (namedBeneficiaryPrefix.containsMatchIn(prefix)) {
             return true
         }
 
-        val isToAccount = Regex("""\b(?:to|into)(?:\s+(?:the|bank|a))?\s*$""").containsMatchIn(prefix)
+        // Handles bank-code beneficiary format: "credited to the BARB A/c XXXXXXXXXX5943"
+        val creditedToBankCodePrefix = Regex("""\bcredited\s+to\s+(?:the\s+)?[a-z]{3,6}\s+(?:a/?c|account|acct)\s*(?:no\.?|number)?\s*[:\-]?\s*[x*]*$""")
+        if (creditedToBankCodePrefix.containsMatchIn(prefix)) {
+            return true
+        }
+
+        // Handles any "credited to ... A/c XXXX" inside an outgoing NEFT/IMPS/RTGS transfer
+        val isCreditedToDest = Regex("""\bcredited\s+to\b(?:no\.?|[^.\n]){0,45}$""").containsMatchIn(prefix)
+        if (isCreditedToDest && isOutgoingBeneficiaryTransfer(fullLower)) {
+            return true
+        }
+
+        val isDebitedToOwn = Regex("""\bdebited\s+to$accTail""").containsMatchIn(prefix)
+        val isToAccount = !isDebitedToOwn && Regex("""\b(?:to|into)$accTail""").containsMatchIn(prefix)
         if (isToAccount) {
             val hasOutgoingContext = fullLower.contains("debited") ||
                 fullLower.contains("transferred from") ||
@@ -568,35 +613,27 @@ abstract class BankParser {
      * This is the remaining credit available to spend, NOT the total credit limit.
      */
     protected open fun extractAvailableLimit(message: String): BigDecimal? {
+        val curr = """(?:is\s+)?(?:Rs\.?|INR|₹)\s*"""
 
         // Common patterns for credit limit across banks
         val creditLimitPatterns = listOf(
-            // "Available limit Rs.111,111.89" - Federal Bank format (no space after Rs.)
-            Regex("""Available\s+limit\s+Rs\.([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE),
-            // "Available limit Rs. 111,111.89" or "Available limit: Rs 111,111.89"
-            Regex(
-                """Available\s+limit:?\s*Rs\.?\s*([0-9,]+(?:\.\d{2})?)""",
-                RegexOption.IGNORE_CASE
-            ),
-            // "Avl Lmt Rs.111,111.89" or "Avl Lmt: Rs 111,111.89" (ICICI and others)
-            Regex("""Avl\s+Lmt:?\s*Rs\.?\s*([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE),
+            // "Available Credit Limit is INR 9000.00" or "Available Credit Limit: Rs.111,111.89"
+            Regex("""Available\s+Credit\s+Limit:?\s*$curr([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE),
+            // "Available limit Rs.111,111.89" / "Available limit is INR 9000.00"
+            Regex("""Available\s+limit:?\s*$curr([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE),
+            // "Avl Lmt Rs.111,111.89" or "Avl Lmt: INR 111,111.89" (ICICI and others)
+            Regex("""Avl\s+(?:Cr(?:edit)?\s+)?L(?:i)?m(?:i)?t:?\s*$curr([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE),
             // "Avail Limit Rs.111,111.89"
-            Regex("""Avail\s+Limit:?\s*Rs\.?\s*([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE),
-            // "Available Credit Limit: Rs.111,111.89"
-            Regex(
-                """Available\s+Credit\s+Limit:?\s*Rs\.?\s*([0-9,]+(?:\.\d{2})?)""",
-                RegexOption.IGNORE_CASE
-            ),
+            Regex("""Avail\s+(?:Credit\s+)?Limit:?\s*$curr([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE),
             // "Limit: Rs.111,111.89" (generic, but only for credit card messages)
-            Regex("""(?:^|\s)Limit:?\s*Rs\.?\s*([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE)
+            Regex("""(?:^|\s)Limit:?\s*$curr([0-9,]+(?:\.\d{2})?)""", RegexOption.IGNORE_CASE)
         )
 
-        for ((index, pattern) in creditLimitPatterns.withIndex()) {
+        for (pattern in creditLimitPatterns) {
             pattern.find(message)?.let { match ->
                 val limitStr = match.groupValues[1].replace(",", "")
                 return try {
-                    val limit = BigDecimal(limitStr)
-                    limit
+                    BigDecimal(limitStr)
                 } catch (e: NumberFormatException) {
                     null
                 }
@@ -674,8 +711,10 @@ abstract class BankParser {
      * Validates if the extracted merchant name is valid.
      */
     protected open fun isValidMerchantName(name: String): Boolean {
-        val commonWords =
-            setOf("USING", "VIA", "THROUGH", "BY", "WITH", "FOR", "TO", "FROM", "AT", "THE")
+        val commonWords = setOf(
+            "USING", "VIA", "THROUGH", "BY", "WITH", "FOR", "TO", "FROM", "AT", "THE",
+            "US", "ME", "YOU", "SUPPORT", "CUSTOMER CARE", "CUSTOMERCARE", "HELPLINE", "CARE"
+        )
 
         return name.length >= Constants.Parsing.MIN_MERCHANT_NAME_LENGTH &&
                 name.any { it.isLetter() } &&

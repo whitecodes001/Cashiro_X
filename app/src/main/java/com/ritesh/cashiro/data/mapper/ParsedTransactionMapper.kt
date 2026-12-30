@@ -51,7 +51,10 @@ fun ParsedTransaction.toEntity(): TransactionEntity {
         currency = currency,
         fromAccount = fromAccount,
         toAccount = toAccount,
-        reference = reference
+        reference = reference,
+        sourceType = sourceType.name,
+        sourceConfidence = confidence,
+        counterpartyVpa = vpa
     )
 }
 

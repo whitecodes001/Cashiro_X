@@ -31,13 +31,24 @@ class HSBCBankParser : BankParser() {
         if (!isTransactionMessage(smsBody)) return null
 
         val amount = extractAmount(smsBody) ?: return null
-        val transactionType = extractTransactionType(smsBody) ?: return null
+        val lowerBody = smsBody.lowercase()
+        val rawType = extractTransactionType(smsBody) ?: return null
+        val transactionType = if (rawType == TransactionType.INCOME && isOutgoingBeneficiaryTransfer(lowerBody)) {
+            TransactionType.EXPENSE
+        } else {
+            rawType
+        }
+        val isCard = detectIsCard(smsBody)
         val merchant = extractMerchant(smsBody, sender) ?: "Unknown"
         val rawAccountLast4 = extractAccountLast4(smsBody)
-        val safeAccountLast4 = rawAccountLast4?.let { extractLast4Digits(it) } ?: rawAccountLast4
-        val creditLimit = if (transactionType == TransactionType.CREDIT) {
+        val normalizedAccountLast4 = rawAccountLast4?.let { extractLast4Digits(it) } ?: rawAccountLast4
+        val safeAccountLast4 = sanitizeExtractedAccountLast4(smsBody, normalizedAccountLast4)
+        val creditLimit = if (transactionType == TransactionType.CREDIT ||
+            (isCard && (lowerBody.contains("credit card") || lowerBody.contains("creditcard")))
+        ) {
             extractAvailableLimit(smsBody)
         } else null
+        val vpa = com.ritesh.parser.core.PspGatewayDetector.extractVpa(smsBody)
 
         return applyDigitalRupeeMapping(
             ParsedTransaction(
@@ -52,8 +63,9 @@ class HSBCBankParser : BankParser() {
                 sender = sender,
                 timestamp = timestamp,
                 bankName = getBankName(),
-                isFromCard = detectIsCard(smsBody),
-                currency = getCurrency()
+                isFromCard = isCard,
+                currency = getCurrency(),
+                vpa = vpa
             )
         )
     }
@@ -109,6 +121,18 @@ class HSBCBankParser : BankParser() {
     }
 
     override fun extractMerchant(message: String, sender: String): String? {
+        // Outgoing NEFT: "credited to the BARB A/c XXXXXXXXXX5943 of SATADAL MONDAL on ..."
+        val outgoingNeftPattern = Regex(
+            """credited\s+to\s+(?:the\s+)?[A-Za-z0-9]{2,8}\s+A/c\s+\S+\s+of\s+([^.\n]+?)(?:\s+on\s+|\s+\.|$)""",
+            RegexOption.IGNORE_CASE
+        )
+        outgoingNeftPattern.find(message)?.let { match ->
+            val merchant = cleanMerchantName(match.groupValues[1].trim())
+            if (isValidMerchantName(merchant)) {
+                return merchant
+            }
+        }
+
         // Pattern 1: "from CHAS A/c ***6983 of John Doe" (Issue #118 - NEFT/Credit transactions)
         // Extract everything after "from" until " ." or end of sentence
         val neftCreditPattern = Regex(
@@ -184,15 +208,15 @@ class HSBCBankParser : BankParser() {
 
     override fun extractAccountLast4(message: String): String? {
         // Pattern 1: "A/c 074-260***-006" format (Issue #118)
-        // Match account numbers with dashes and asterisks
+        // Return unpadded suffix (e.g. "006") so resolveAccountLast4 merges it into "9006"
         val acNoPattern = Regex(
             """A/c\s+\d+-\d+\*+-(\d+)""",
             RegexOption.IGNORE_CASE
         )
         acNoPattern.find(message)?.let { match ->
-            val lastPart = match.groupValues[1]
-            // Pad with leading zero if needed to make it 4 digits
-            return lastPart.padStart(4, '0')
+            if (!isRecipientOrReferenceMatch(message, match.range.first)) {
+                return match.groupValues[1]
+            }
         }
 
         // Pattern 2: "Debit Card XXXXX71xx" format
@@ -290,6 +314,10 @@ class HSBCBankParser : BankParser() {
     override fun extractTransactionType(message: String): TransactionType? {
         val lowerMessage = message.lowercase()
 
+        if (isOutgoingBeneficiaryTransfer(lowerMessage)) {
+            return TransactionType.EXPENSE
+        }
+
         return when {
             // Debit card transactions - "Thank you for using HSBC Debit Card"
             lowerMessage.contains("debit card") && lowerMessage.contains("thank you for using") -> TransactionType.EXPENSE
@@ -297,9 +325,17 @@ class HSBCBankParser : BankParser() {
 
             // Credit card transactions
             lowerMessage.contains("creditcard") || lowerMessage.contains("credit card") -> {
-                // Credit card transactions that say "used at" are expenses (credit type)
-                if (lowerMessage.contains("used at")) TransactionType.CREDIT
-                else TransactionType.CREDIT
+                if (lowerMessage.contains("payment received") ||
+                    lowerMessage.contains("payment credited") ||
+                    lowerMessage.contains("payment credit received") ||
+                    lowerMessage.contains("refund") ||
+                    lowerMessage.contains("reversal") ||
+                    lowerMessage.contains("reversed")
+                ) {
+                    TransactionType.INCOME
+                } else {
+                    TransactionType.CREDIT
+                }
             }
 
             // Standard transaction patterns

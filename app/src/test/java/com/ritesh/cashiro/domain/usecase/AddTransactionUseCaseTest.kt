@@ -444,6 +444,12 @@ class AddTransactionUseCaseTest {
             startDate: LocalDateTime,
             endDate: LocalDateTime
         ): List<TransactionEntity> = emptyList()
+        override suspend fun getTransactionsByReferenceAndAmountAnyType(
+            reference: String,
+            amount: java.math.BigDecimal,
+            startDate: LocalDateTime,
+            endDate: LocalDateTime
+        ): List<TransactionEntity> = emptyList()
         override suspend fun getTransactionsBetweenDatesList(
             startDate: LocalDateTime, endDate: LocalDateTime
         ): List<TransactionEntity> = emptyList()
@@ -599,6 +605,45 @@ class AddTransactionUseCaseTest {
 
         override suspend fun getEarliestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? {
             return balances[Pair(bankName, accountLast4)]?.minByOrNull { it.timestamp }
+        }
+
+        override suspend fun getAllBankAccountPairs(): List<com.ritesh.cashiro.data.database.dao.BankAccountPair> {
+            return balances.keys.map { (bank, acc) ->
+                com.ritesh.cashiro.data.database.dao.BankAccountPair(bank, acc)
+            }
+        }
+
+        override suspend fun hasAccountLast4(bankName: String, shortLast4: String): Boolean {
+            return balances[Pair(bankName, shortLast4)]?.isNotEmpty() == true
+        }
+
+        override suspend fun reassignAccountBalances(bankName: String, oldLast4: String, newLast4: String) {
+            val moved = balances.remove(Pair(bankName, oldLast4)) ?: return
+            balances.getOrPut(Pair(bankName, newLast4)) { mutableListOf() }
+                .addAll(moved.map { it.copy(accountLast4 = newLast4) })
+        }
+
+        override suspend fun deleteAccountBalances(bankName: String, oldLast4: String) {
+            balances.remove(Pair(bankName, oldLast4))
+        }
+
+        override suspend fun reassignTransactionsAccount(bankName: String, oldLast4: String, newLast4: String) = Unit
+
+        override suspend fun deleteOrphanedBlankAccounts(): Int {
+            var removed = 0
+            val iter = balances.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                if (entry.key.second.isBlank()) {
+                    removed += entry.value.size
+                    iter.remove()
+                }
+            }
+            return removed
+        }
+
+        override suspend fun deleteBalancesByTransactionId(transactionId: Long) {
+            balances.values.forEach { list -> list.removeAll { it.transactionId == transactionId } }
         }
     }
 }

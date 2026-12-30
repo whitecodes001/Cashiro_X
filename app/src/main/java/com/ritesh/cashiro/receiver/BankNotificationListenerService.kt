@@ -1,12 +1,12 @@
 package com.ritesh.cashiro.receiver
 
-import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.ritesh.cashiro.data.database.entity.BankNotificationEntity
 import com.ritesh.cashiro.data.manager.SmsTransactionProcessor
 import com.ritesh.cashiro.data.repository.BankNotificationRepository
-import com.ritesh.cashiro.data.database.entity.BankNotificationEntity
+import com.ritesh.parser.core.UpiNotificationParser
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,13 +33,15 @@ class BankNotificationListenerService : NotificationListenerService() {
         if (!BankNotificationConfig.isAllowed(packageName)) return
 
         val notification = sbn.notification ?: return
+        val title = BankNotificationConfig.extractTitle(notification)
+        val body = BankNotificationConfig.extractBody(notification)
         val messageBody = BankNotificationConfig.extractMessage(notification) ?: return
         val senderAlias = BankNotificationConfig.senderAlias(packageName) ?: return
+        val sourceType = BankNotificationConfig.sourceTypeFor(packageName)
         val notificationId = sbn.id
 
-        Log.d(TAG, "Bank notification from $packageName ($senderAlias): ${messageBody.take(100)}...")
+        Log.d(TAG, "Notification from $packageName ($senderAlias, $sourceType): ${messageBody.take(100)}...")
 
-        // Insert into tracking table
         val entity = BankNotificationEntity(
             packageName = packageName,
             notificationId = notificationId,
@@ -57,17 +59,34 @@ class BankNotificationListenerService : NotificationListenerService() {
             }
 
             try {
-                val result = smsTransactionProcessor.processAndSaveTransaction(
-                    sender = senderAlias,
-                    body = messageBody,
-                    timestamp = System.currentTimeMillis()
+                val timestamp = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+                val parsedUpiOrBank = UpiNotificationParser.parse(
+                    title = title,
+                    body = body,
+                    packageName = packageName,
+                    defaultBankName = senderAlias,
+                    sourceType = sourceType,
+                    timestamp = timestamp
                 )
 
+                val result = if (parsedUpiOrBank != null) {
+                    smsTransactionProcessor.saveParsedTransaction(
+                        parsedTransaction = parsedUpiOrBank,
+                        smsBody = messageBody
+                    )
+                } else {
+                    smsTransactionProcessor.processAndSaveTransaction(
+                        sender = senderAlias,
+                        body = messageBody,
+                        timestamp = timestamp
+                    )
+                }
+
                 if (result.success) {
-                    Log.d(TAG, "Successfully processed bank notification: ${result.transactionId}")
+                    Log.d(TAG, "Successfully processed notification: ${result.transactionId}")
                     bankNotificationRepository.markProcessed(dbId, result.transactionId)
                 } else {
-                    Log.w(TAG, "Failed to process bank notification: ${result.reason}")
+                    Log.w(TAG, "Skipped notification: ${result.reason}")
                     bankNotificationRepository.markSkipped(dbId, result.reason ?: "Unknown")
                 }
             } catch (e: Exception) {

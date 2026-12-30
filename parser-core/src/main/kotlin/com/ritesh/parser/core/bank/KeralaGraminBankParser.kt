@@ -106,7 +106,7 @@ class KeralaGraminBankParser : BankParser() {
             return if (digits.length >= 4) {
                 digits.takeLast(4)
             } else {
-                digits.padStart(4, '0')
+                digits
             }
         }
 

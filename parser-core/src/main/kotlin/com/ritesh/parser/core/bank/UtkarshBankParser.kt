@@ -49,9 +49,17 @@ class UtkarshBankParser : BankParser() {
         }
     }
 
-    override fun extractTransactionType(message: String): TransactionType {
-        // Utkarsh SuperCard is a credit card product, all transactions are credit
-        return TransactionType.CREDIT
+    override fun extractTransactionType(message: String): TransactionType? {
+        val lower = message.lowercase()
+        val isCreditCard = lower.contains("supercard") ||
+            lower.contains("credit card") ||
+            lower.contains("creditcard")
+        return when {
+            lower.contains("credited") || lower.contains("received") || lower.contains("refund") -> TransactionType.INCOME
+            isCreditCard && (lower.contains("spent") || lower.contains("debited") || lower.contains("paid") || lower.contains("for upi") || lower.contains("purchase")) -> TransactionType.CREDIT
+            isCreditCard -> TransactionType.CREDIT
+            else -> super.extractTransactionType(message)
+        }
     }
 
     override fun extractAccountLast4(message: String): String? {

@@ -3,6 +3,17 @@ package com.ritesh.parser.core
 import java.math.BigDecimal
 import java.security.MessageDigest
 
+/**
+ * Ingestion source hierarchy for confidence-weighted UTR deduplication and merging.
+ * Higher [trustRank] wins when conflicting metadata exists for the same transaction.
+ */
+enum class TransactionSource(val trustRank: Int) {
+    PSP_GATEWAY(1),
+    UPI_PUSH(2),
+    NATIVE_BANK(3),
+    EMAIL_STATEMENT(4)
+}
+
 data class ParsedTransaction(
     val amount: BigDecimal,
     val type: TransactionType,
@@ -19,7 +30,11 @@ data class ParsedTransaction(
     val isFromCard: Boolean = false,
     val currency: String = "INR",
     val fromAccount: String? = null,
-    val toAccount: String? = null
+    val toAccount: String? = null,
+    val sourceType: TransactionSource = TransactionSource.NATIVE_BANK,
+    val confidence: Float = 1.0f,
+    val vpa: String? = null,
+    val isPspGateway: Boolean = false
 ) {
     fun generateTransactionId(): String {
         val normalizedAmount = amount.setScale(2, java.math.RoundingMode.HALF_UP)

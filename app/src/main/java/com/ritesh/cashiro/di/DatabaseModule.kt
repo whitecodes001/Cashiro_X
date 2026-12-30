@@ -13,6 +13,7 @@ import com.ritesh.cashiro.data.database.MIGRATION_52_53
 import com.ritesh.cashiro.data.database.MIGRATION_53_54
 
 import com.ritesh.cashiro.data.database.dao.AccountBalanceDao
+import com.ritesh.cashiro.data.database.dao.AccountSuffixMappingDao
 import com.ritesh.cashiro.data.database.dao.BankNotificationDao
 import com.ritesh.cashiro.data.database.dao.BudgetDao
 import com.ritesh.cashiro.data.database.dao.CardDao
@@ -20,6 +21,7 @@ import com.ritesh.cashiro.data.database.dao.CategoryDao
 import com.ritesh.cashiro.data.database.dao.ChatDao
 import com.ritesh.cashiro.data.database.dao.ExchangeRateDao
 import com.ritesh.cashiro.data.database.dao.MerchantMappingDao
+import com.ritesh.cashiro.data.database.dao.PendingPspTransactionDao
 import com.ritesh.cashiro.data.database.dao.RuleApplicationDao
 import com.ritesh.cashiro.data.database.dao.RuleDao
 import com.ritesh.cashiro.data.database.dao.SubcategoryDao
@@ -82,7 +84,8 @@ object DatabaseModule {
                     CashiroDatabase.MIGRATION_58_59,
                     CashiroDatabase.MIGRATION_59_60,
                     CashiroDatabase.MIGRATION_60_61,
-                    CashiroDatabase.MIGRATION_61_62
+                    CashiroDatabase.MIGRATION_61_62,
+                    CashiroDatabase.MIGRATION_62_63
                 )
 
                 // Enable auto-migrations
@@ -108,6 +111,18 @@ object DatabaseModule {
     @Singleton
     fun provideTransactionDao(database: CashiroDatabase): TransactionDao {
         return database.transactionDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAccountSuffixMappingDao(database: CashiroDatabase): AccountSuffixMappingDao {
+        return database.accountSuffixMappingDao()
+    }
+
+    @Provides
+    @Singleton
+    fun providePendingPspTransactionDao(database: CashiroDatabase): PendingPspTransactionDao {
+        return database.pendingPspTransactionDao()
     }
 
     /**

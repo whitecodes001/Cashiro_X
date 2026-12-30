@@ -109,6 +109,37 @@ class AccountBalanceRepository @Inject constructor(
         return entity
     }
 
+    /**
+     * Resolves a masked account suffix (3 or 4 digits) across ALL banks in the user's Accounts table.
+     * Returns `(bankName, canonicalLast4)` ONLY when there is a single unambiguous match.
+     */
+    suspend fun findUniqueAccountBySuffix(
+        rawSuffix: String,
+        knownAccounts: Map<String, Set<String>>? = null
+    ): Pair<String, String>? {
+        val digits = rawSuffix.filter { it.isDigit() }
+        if (digits.length < 3) return null
+
+        val allByBank = knownAccounts ?: getKnownAccountsByBank()
+        val matches = mutableListOf<Pair<String, String>>()
+        for ((bank, accounts) in allByBank) {
+            for (acc in accounts) {
+                val accDigits = acc.filter { it.isDigit() }
+                if (accDigits.isEmpty()) continue
+                val isMatch = accDigits == digits ||
+                    (digits.length >= 4 && accDigits.length >= 4 && accDigits.takeLast(4) == digits.takeLast(4)) ||
+                    (digits.length == 3 && accDigits.length >= 4 && accDigits.endsWith(digits)) ||
+                    (accDigits.length == 3 && digits.length >= 4 && digits.endsWith(accDigits))
+                if (isMatch) {
+                    val canonical = if (digits.length >= 4 && accDigits.length == 3) digits.takeLast(4) else acc
+                    matches.add(bank to canonical)
+                }
+            }
+        }
+        val distinct = matches.distinctBy { "${it.first}:${it.second.takeLast(4)}" }
+        return if (distinct.size == 1) distinct.first() else null
+    }
+
     fun getLatestBalanceFlow(bankName: String, accountLast4: String): Flow<AccountBalanceEntity?> {
         return accountBalanceDao.getLatestBalanceFlow(bankName, accountLast4)
     }

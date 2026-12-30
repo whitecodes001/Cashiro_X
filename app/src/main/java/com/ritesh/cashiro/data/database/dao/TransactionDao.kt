@@ -295,6 +295,23 @@ interface TransactionDao {
         """
         SELECT * FROM transactions
         WHERE is_deleted = 0
+        AND reference = :reference
+        AND amount = :amount
+        AND date_time BETWEEN :startDate AND :endDate
+        ORDER BY source_confidence DESC, date_time DESC
+        """
+    )
+    suspend fun getTransactionsByReferenceAndAmountAnyType(
+        reference: String,
+        amount: java.math.BigDecimal,
+        startDate: LocalDateTime,
+        endDate: LocalDateTime
+    ): List<TransactionEntity>
+
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE is_deleted = 0
         AND date_time BETWEEN :startDate AND :endDate
     """
     )

@@ -9,7 +9,13 @@ import com.ritesh.cashiro.R
 import java.math.BigDecimal
 import java.time.LocalDateTime
 
-@Entity(tableName = "transactions", indices = [Index(value = ["transaction_hash"], unique = true)])
+@Entity(
+    tableName = "transactions",
+    indices = [
+        Index(value = ["transaction_hash"], unique = true),
+        Index(value = ["reference"])
+    ]
+)
 data class TransactionEntity(
         @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Long = 0,
         @ColumnInfo(name = "amount") val amount: BigDecimal,
@@ -35,7 +41,10 @@ data class TransactionEntity(
         @ColumnInfo(name = "reference") val reference: String? = null,
         @ColumnInfo(name = "billing_cycle") val billingCycle: String? = null,
         @ColumnInfo(name = "attachments", defaultValue = "") val attachments: String = "",
-        @ColumnInfo(name = "is_sample", defaultValue = "0") val isSample: Boolean = false
+        @ColumnInfo(name = "is_sample", defaultValue = "0") val isSample: Boolean = false,
+        @ColumnInfo(name = "source_type", defaultValue = "NATIVE_BANK") val sourceType: String = "NATIVE_BANK",
+        @ColumnInfo(name = "source_confidence", defaultValue = "0.8") val sourceConfidence: Float = 0.8f,
+        @ColumnInfo(name = "counterparty_vpa") val counterpartyVpa: String? = null
 )
 
 enum class TransactionType(@StringRes val labelRes: Int) {

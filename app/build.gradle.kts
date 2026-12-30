@@ -23,7 +23,8 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (project.findProperty("ciVersionCode") as? String)?.toIntOrNull() ?: 94
-        versionName = "2.1.61-beta"
+        versionName = "0.01.398-alpha-dev"
+        buildConfigField("String", "VERSION_CODENAME", "\"Cashirobootv1\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         

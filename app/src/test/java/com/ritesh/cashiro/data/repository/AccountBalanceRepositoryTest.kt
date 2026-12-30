@@ -615,6 +615,42 @@ class AccountBalanceRepositoryTest {
             return balances.filter { it.bankName == bankName && it.accountLast4 == accountLast4 }
                 .minByOrNull { it.timestamp }
         }
+
+        override suspend fun getAllBankAccountPairs(): List<com.ritesh.cashiro.data.database.dao.BankAccountPair> {
+            return balances.map {
+                com.ritesh.cashiro.data.database.dao.BankAccountPair(it.bankName, it.accountLast4)
+            }.distinct()
+        }
+
+        override suspend fun hasAccountLast4(bankName: String, shortLast4: String): Boolean {
+            return balances.any { it.bankName == bankName && it.accountLast4 == shortLast4 }
+        }
+
+        override suspend fun reassignAccountBalances(bankName: String, oldLast4: String, newLast4: String) {
+            for (i in balances.indices) {
+                val b = balances[i]
+                if (b.bankName == bankName && b.accountLast4 == oldLast4) {
+                    balances[i] = b.copy(accountLast4 = newLast4)
+                }
+            }
+        }
+
+        override suspend fun deleteAccountBalances(bankName: String, oldLast4: String) {
+            balances.removeAll { it.bankName == bankName && it.accountLast4 == oldLast4 }
+            latestBalances.remove(accountKey(bankName, oldLast4))
+        }
+
+        override suspend fun reassignTransactionsAccount(bankName: String, oldLast4: String, newLast4: String) = Unit
+
+        override suspend fun deleteOrphanedBlankAccounts(): Int {
+            val before = balances.size
+            balances.removeAll { it.accountLast4.isBlank() }
+            return before - balances.size
+        }
+
+        override suspend fun deleteBalancesByTransactionId(transactionId: Long) {
+            balances.removeAll { it.transactionId == transactionId }
+        }
     }
 
     private companion object {

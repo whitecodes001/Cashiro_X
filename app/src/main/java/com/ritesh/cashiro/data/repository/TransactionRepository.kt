@@ -167,6 +167,14 @@ class TransactionRepository @Inject constructor(
     ): List<TransactionEntity> =
         transactionDao.getTransactionsByReferenceAndAmount(reference, amount, accountLast4, startDate, endDate)
 
+    suspend fun getTransactionsByReferenceAndAmountAnyType(
+        reference: String,
+        amount: BigDecimal,
+        startDate: LocalDateTime,
+        endDate: LocalDateTime
+    ): List<TransactionEntity> =
+        transactionDao.getTransactionsByReferenceAndAmountAnyType(reference, amount, startDate, endDate)
+
     suspend fun undoDeleteTransaction(transaction: TransactionEntity) {
         transactionDao.updateTransaction(transaction.copy(isDeleted = false))
         applyBalanceForTransaction(transaction)

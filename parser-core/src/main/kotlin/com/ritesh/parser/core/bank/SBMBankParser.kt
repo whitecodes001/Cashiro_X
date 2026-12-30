@@ -48,6 +48,14 @@ class SBMBankParser : BaseIndianBankParser() {
     }
 
     override fun extractMerchant(message: String, sender: String): String? {
+        val lower = message.lowercase()
+        if (lower.contains("payment credit received") ||
+            lower.contains("payment received") ||
+            lower.contains("payment credited")
+        ) {
+            return "Credit Card Bill Payment"
+        }
+
         val atOnPattern = Regex(
             """\bat\s+([^.\n]+?)\s+on\s+\d{2,4}[-/]""",
             RegexOption.IGNORE_CASE
@@ -63,7 +71,7 @@ class SBMBankParser : BaseIndianBankParser() {
         val lower = message.lowercase()
         val isCreditCard = lower.contains("credit card") || lower.contains("creditcard")
         return when {
-            isCreditCard && (lower.contains("payment") && lower.contains("credited")) -> TransactionType.INCOME
+            isCreditCard && (lower.contains("payment") && (lower.contains("credited") || lower.contains("received"))) -> TransactionType.INCOME
             isCreditCard && (lower.contains("refund") || lower.contains("reversal")) -> TransactionType.INCOME
             isCreditCard && (lower.contains("used for") || lower.contains("spent") || lower.contains("debited") || lower.contains("charged") || lower.contains("paid")) -> TransactionType.CREDIT
             else -> super.extractTransactionType(message)

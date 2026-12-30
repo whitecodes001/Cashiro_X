@@ -60,20 +60,28 @@ class SliceParser : BankParser() {
 
     override fun extractTransactionType(message: String): TransactionType? {
         val lowerMessage = message.lowercase()
+        val isCreditCard = lowerMessage.contains("credit card") ||
+            lowerMessage.contains("creditcard") ||
+            lowerMessage.contains("avl limit") ||
+            lowerMessage.contains("avl lmt") ||
+            lowerMessage.contains("super card") ||
+            (lowerMessage.contains("slice card") && !lowerMessage.contains("a/c"))
 
         return when {
-            // Slice credits/cashbacks
+            // Slice credits/cashbacks/bill payments
             lowerMessage.contains("credited") -> TransactionType.INCOME
             lowerMessage.contains("received") -> TransactionType.INCOME
             lowerMessage.contains("cashback") -> TransactionType.INCOME
             lowerMessage.contains("refund") -> TransactionType.INCOME
 
-            // Slice payments/debits
-            lowerMessage.contains("debited") -> TransactionType.CREDIT
-            lowerMessage.contains("spent") -> TransactionType.CREDIT
-            lowerMessage.contains("paid") -> TransactionType.CREDIT
-            lowerMessage.contains("sent") -> TransactionType.CREDIT  // UPI transfers
-            lowerMessage.contains("payment") && !lowerMessage.contains("received") -> TransactionType.CREDIT
+            // Slice payments/debits: CREDIT only for credit card, EXPENSE for bank account (a/c)
+            lowerMessage.contains("debited") ||
+                lowerMessage.contains("spent") ||
+                lowerMessage.contains("paid") ||
+                lowerMessage.contains("sent") ||
+                (lowerMessage.contains("payment") && !lowerMessage.contains("received")) -> {
+                if (isCreditCard) TransactionType.CREDIT else TransactionType.EXPENSE
+            }
 
             else -> super.extractTransactionType(message)
         }

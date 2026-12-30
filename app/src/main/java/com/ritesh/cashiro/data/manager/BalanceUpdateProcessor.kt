@@ -35,6 +35,8 @@ class BalanceUpdateProcessor @Inject constructor(
         val fallbackAccountLast4 = resolvedAccountLast4 ?: parsedAccountLast4
         if (fallbackAccountLast4 == null) return
 
+        val effectiveBankName = entity.bankName?.takeIf { it.isNotBlank() } ?: parsedTransaction.bankName
+
         val isFromCard = parsedTransaction.isFromCard
         val lowerBody = parsedTransaction.smsBody.lowercase()
         val isCreditCardSms = parsedTransaction.type.toEntityType() == TransactionType.CREDIT ||
@@ -44,18 +46,18 @@ class BalanceUpdateProcessor @Inject constructor(
             (parsedTransaction.creditLimit != null && isFromCard)
 
         val targetAccountLast4: String? = if (isFromCard) {
-            var card = cardRepository.getCard(parsedTransaction.bankName, fallbackAccountLast4)
+            var card = cardRepository.getCard(effectiveBankName, fallbackAccountLast4)
 
             if (card == null || (isCreditCardSms && card.cardType != CardType.CREDIT)) {
                 card = cardRepository.findOrCreateCard(
                     cardLast4 = fallbackAccountLast4,
-                    bankName = parsedTransaction.bankName,
+                    bankName = effectiveBankName,
                     isCredit = isCreditCardSms
                 )
             }
 
             if (card == null) {
-                Log.w(TAG, "Could not create/find card for ${parsedTransaction.bankName}")
+                Log.w(TAG, "Could not create/find card for $effectiveBankName")
                 null
             } else {
                 cardRepository.updateCardBalance(
@@ -79,10 +81,10 @@ class BalanceUpdateProcessor @Inject constructor(
         }
 
         if (targetAccountLast4 != null) {
-            val entityType = parsedTransaction.type.toEntityType()
+            val entityType = entity.transactionType
             val isCreditCard = isCreditCardSms ||
                     fallbackAccountLast4.let {
-                        cardRepository.getCard(parsedTransaction.bankName, it)?.cardType
+                        cardRepository.getCard(effectiveBankName, it)?.cardType
                     } == CardType.CREDIT
             val sanitizedSource = sanitizeSmsSource(parsedTransaction)
 
@@ -98,9 +100,9 @@ class BalanceUpdateProcessor @Inject constructor(
                 val explicitToBalance = if (!isPrimaryFrom) parsedTransaction.balance else null
 
                 accountBalanceRepository.insertTransactionBalance(
-                    bankName = parsedTransaction.bankName,
+                    bankName = effectiveBankName,
                     accountLast4 = fromAcc,
-                    amount = parsedTransaction.amount,
+                    amount = entity.amount,
                     transactionType = entityType,
                     explicitBalance = explicitFromBalance,
                     timestamp = entity.dateTime,
@@ -108,13 +110,13 @@ class BalanceUpdateProcessor @Inject constructor(
                     creditLimit = null,
                     isCreditCard = false,
                     smsSource = sanitizedSource,
-                    currency = parsedTransaction.currency,
+                    currency = entity.currency,
                     isTransferOutgoing = true
                 )
                 accountBalanceRepository.insertTransactionBalance(
-                    bankName = parsedTransaction.bankName,
+                    bankName = effectiveBankName,
                     accountLast4 = toAcc,
-                    amount = parsedTransaction.amount,
+                    amount = entity.amount,
                     transactionType = entityType,
                     explicitBalance = explicitToBalance,
                     timestamp = entity.dateTime,
@@ -122,22 +124,22 @@ class BalanceUpdateProcessor @Inject constructor(
                     creditLimit = null,
                     isCreditCard = false,
                     smsSource = sanitizedSource,
-                    currency = parsedTransaction.currency,
+                    currency = entity.currency,
                     isTransferOutgoing = false
                 )
             } else {
                 accountBalanceRepository.insertTransactionBalance(
-                    bankName = parsedTransaction.bankName,
+                    bankName = effectiveBankName,
                     accountLast4 = targetAccountLast4,
-                    amount = parsedTransaction.amount,
+                    amount = entity.amount,
                     transactionType = entityType,
-                    explicitBalance = parsedTransaction.balance,
+                    explicitBalance = entity.balanceAfter,
                     timestamp = entity.dateTime,
                     transactionId = if (rowId != -1L) rowId else null,
                     creditLimit = parsedTransaction.creditLimit,
                     isCreditCard = isCreditCard,
                     smsSource = sanitizedSource,
-                    currency = parsedTransaction.currency
+                    currency = entity.currency
                 )
             }
 
